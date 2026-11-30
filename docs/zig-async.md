@@ -158,9 +158,8 @@ pub fn main(init: std.process.Init) !void {
 }
 ```
 
-Hostname targets additionally require `grpc.Runtime.init()` **before** creating
-zio or transport threads. Pass its address in `ChannelOptions.runtime` and destroy
-it after every client. IPv4 literals need no resolver runtime.
+Targets must be IPv4 or bracketed IPv6 literals; host names are not resolved and no
+resolver runtime is needed.
 
 ## Concurrent calls and cancellation
 

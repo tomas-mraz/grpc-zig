@@ -125,7 +125,7 @@ feature decisions remain in [AGENTS.md](../AGENTS.md).
    official grpcpp service objects or assume C++ ABI stability.
 5. For no-Zig CMake builds, pair the **same-version** tagged source and
    architecture-specific generated-C release asset, verify the checksum, and
-   stage hashed nghttp2/c-ares archives if offline. Those bundles remain
+   stage a hashed nghttp2 archive if offline. Those bundles remain
    cleartext-only; native Zig TLS/mTLS is a separate build path.
 6. Review resource defaults and lifetime rules below. Run the focused consumers
    and your application tests. Maintainers must pass `mise run check` before

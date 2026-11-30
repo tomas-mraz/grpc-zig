@@ -192,8 +192,8 @@ zig build run
 ```
 
 Expected output: `Echo: hello`. The server chooses an available local port. A separate
-client process instead connects its Channel to your server's address. Hostnames require
-a [Runtime](zig-api.md#runtime-and-channels); this IPv4 loopback example does not.
+client process instead connects its Channel to your server's IP address; host names are
+not resolved (see [Runtime and Channels](zig-api.md#runtime-and-channels)).
 
 Continue with [typed streaming](zig-api.md#protobuf), [TLS](zig-api.md#tls), and
 [resource limits](resource-limits.md) when extending your application.

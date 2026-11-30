@@ -17,7 +17,7 @@ wire bytes, explicit allocators, deterministic teardown, and bounded backpressur
 | Transport | Runtime | Integration |
 | --- | --- | --- |
 | Unary and full-duplex streaming | Persistent multiplexed channels | Raw Zig and stable C APIs |
-| Cleartext HTTP/2 and optional native Zig TLS | IPv4 DNS through c-ares | Typed zig-protobuf adapters |
+| Cleartext HTTP/2 and optional native Zig TLS | IPv4 and IPv6 literal targets, no DNS | Typed zig-protobuf adapters |
 | Deadlines and cancellation | GOAWAY replacement and reconnect | Focused grpcpp-shaped C++ facade |
 | ASCII and binary metadata | Graceful server drain | CMake builds from release-generated C without Zig |
 | Per-message identity or gzip | Multi-reactor Linux servers | Generated C++ service glue |
@@ -82,7 +82,7 @@ The generated-only asset supports insecure Linux x86_64 and ARM64 and contains n
 dependencies. TLS is out of scope for this transpiled-C release bundle until separately
 selected; the CMake source build rejects `GRPC_LITE_ENABLE_TLS=ON`. This bundle decision
 does not affect optional TLS in the native Zig build. A fully offline configure must also
-provide hashed local `file://` archives for nghttp2 and c-ares and set
+provide a hashed local `file://` archive for nghttp2 and set
 `GRPC_LITE_NO_NETWORK=ON`. `sha256sum --check` detects corruption, but a checksum hosted
 beside an asset is not by itself publisher authentication.
 
@@ -115,7 +115,8 @@ official grpc-go peers and public HTTP/2 framing suites on x86_64 and arm64.
 
 For IPv6, use a bracketed Channel target such as `[::1]:50051` and an unbracketed
 Server `host` such as `::1` or `::`. IPv6 listeners explicitly use `IPV6_V6ONLY=1`.
-DNS remains IPv4-only. A TLS channel to an IP literal verifies the server certificate
+Host names are not resolved: c-ares and DNS support were removed, so every Channel
+target is an IP literal. A TLS channel verifies the server certificate
 against `TlsOptions.server_name` when set (also sent as SNI); C/C++ and release-bundle
 validation of IPv6 are follow-up work.
 

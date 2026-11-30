@@ -65,7 +65,6 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     const nghttp2_dependency = b.dependency("nghttp2", .{});
-    const cares_dependency = b.dependency("cares", .{});
     const cpucycles_dependency = b.dependency("cpucycles", .{});
     const nanozlog_dependency = b.dependency("nanozlog", .{
         .target = target,
@@ -94,9 +93,6 @@ pub fn build(b: *std.Build) void {
         b.lazyDependency("grpc_proto", .{}) orelse return
     else
         null;
-    if (target.result.os.tag != .linux) {
-        @panic("DNS support is currently limited to Linux");
-    }
     if ((enable_gperftools or enable_tcmalloc) and target.result.os.tag != .linux) {
         @panic("gperftools support is currently limited to Linux");
     }
@@ -147,7 +143,6 @@ pub fn build(b: *std.Build) void {
     const native = addNativeDependencies(
         b,
         nghttp2_dependency.path(""),
-        cares_dependency.path(""),
         if (mbedtls_dependency) |dependency| dependency.path("") else null,
         if (gperftools_dependency) |dependency| dependency.path("") else null,
         target,
@@ -172,12 +167,8 @@ pub fn build(b: *std.Build) void {
     grpc_lite.addIncludePath(nghttp2_dependency.path("lib/includes"));
     grpc_lite.addIncludePath(native.nghttp2_include);
     grpc_lite.addObjectFile(native.nghttp2_archive);
-    grpc_lite.addIncludePath(cares_dependency.path("include"));
-    grpc_lite.addIncludePath(native.cares_include);
-    grpc_lite.addObjectFile(native.cares_archive);
     addCpuCycles(b, grpc_lite, cpucycles_dependency, target);
     addCBindings(b, grpc_lite, "nghttp2_bindings", "#define _FORTIFY_SOURCE 0\n#include <nghttp2/nghttp2.h>\n", target);
-    addCBindings(b, grpc_lite, "cares_bindings", "#define CARES_STATICLIB 1\n#include <ares.h>\n", target);
     addCBindings(b, grpc_lite, "cpucycles_bindings", "#include <cpucycles.h>\n#include <stdio.h>\n", target);
     if (mbedtls_dependency) |dependency| {
         grpc_lite.addIncludePath(dependency.path("include"));
@@ -348,7 +339,6 @@ pub fn build(b: *std.Build) void {
     const packaged_static_library = package_static_library.addOutputFileArg("libgrpc_lite.a");
     package_static_library.addArg(b.graph.zig_exe);
     package_static_library.addFileArg(native.nghttp2_archive);
-    package_static_library.addFileArg(native.cares_archive);
     if (native.mbedtls_archive) |archive| package_static_library.addFileArg(archive);
     if (native.gperftools_archive) |archive| package_static_library.addFileArg(archive);
     const install_library = b.addInstallFileWithDir(
@@ -1103,8 +1093,6 @@ fn addExample(
 const NativeDependencies = struct {
     nghttp2_archive: std.Build.LazyPath,
     nghttp2_include: std.Build.LazyPath,
-    cares_archive: std.Build.LazyPath,
-    cares_include: std.Build.LazyPath,
     mbedtls_archive: ?std.Build.LazyPath,
     gperftools_archive: ?std.Build.LazyPath,
     gperftools_force_link: ?std.Build.LazyPath,
@@ -1151,7 +1139,6 @@ fn protocDependencyName() []const u8 {
 fn addNativeDependencies(
     b: *std.Build,
     nghttp2_source_dir: std.Build.LazyPath,
-    cares_source_dir: std.Build.LazyPath,
     mbedtls_source_dir: ?std.Build.LazyPath,
     gperftools_source_dir: ?std.Build.LazyPath,
     target: std.Build.ResolvedTarget,
@@ -1173,18 +1160,6 @@ fn addNativeDependencies(
         b,
         "nghttp2",
         nghttp2_source_dir,
-        cmake_build_type,
-        cc,
-        cxx,
-        target_triple,
-        sanitizers,
-        false,
-        false,
-    );
-    const build_cares = addNativeBuild(
-        b,
-        "cares",
-        cares_source_dir,
         cmake_build_type,
         cc,
         cxx,
@@ -1229,9 +1204,6 @@ fn addNativeDependencies(
     return .{
         .nghttp2_archive = build_nghttp2.path(b, "lib/libnghttp2.a"),
         .nghttp2_include = build_nghttp2.path(b, "lib/includes"),
-        .cares_archive = build_cares.path(b, "lib/libcares.a"),
-        // CMake generates ares_build.h in the build root, not include/.
-        .cares_include = build_cares,
         .mbedtls_archive = if (build_mbedtls) |output| output.path(b, "libmbedtls_combined.a") else null,
         .gperftools_archive = if (build_gperftools) |output| output.path(b, "libgrpc_lite_gperftools.a") else null,
         .gperftools_force_link = if (build_gperftools) |output| output.path(b, "gperftools_force_link.o") else null,

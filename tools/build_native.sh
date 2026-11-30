@@ -60,17 +60,6 @@ case "$library" in
             -DBUILD_TESTING=OFF \
             -DBUILD_STATIC_LIBS=ON
         ;;
-    cares)
-        CC="$cc" CXX="$cxx" cmake "${common_options[@]}" \
-            -DCMAKE_INSTALL_LIBDIR=lib \
-            -DCARES_STATIC=ON \
-            -DCARES_SHARED=OFF \
-            -DCARES_INSTALL=OFF \
-            -DCARES_BUILD_TESTS=OFF \
-            -DCARES_BUILD_CONTAINER_TESTS=OFF \
-            -DCARES_BUILD_TOOLS=OFF \
-            -DCARES_THREADS=ON
-        ;;
     mbedtls)
         source_copy="$build_dir/source"
         mkdir -p "$source_copy"

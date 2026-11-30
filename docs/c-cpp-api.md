@@ -48,7 +48,7 @@ tar -xzf third_party/grpc-lite-source.tar.gz --strip-components=1 -C third_party
 tar -xzf "third_party/${BUNDLE}.tar.gz" -C third_party
 ```
 
-The CMake build fetches and builds its pinned nghttp2 and c-ares dependencies. For
+The CMake build fetches and builds its pinned nghttp2 dependency. For
 offline builds, see [local dependency archives](c-cpp-reference.md#cmake-source-build).
 
 ### Installed package
@@ -135,8 +135,8 @@ int main(void) {
 ```
 
 Check both the C API error and the returned gRPC status. Response views are borrowed
-from the result; copy or decode them before destroying it. For hostnames, create a
-Runtime before application threads and keep it alive until dependent handles are gone.
+from the result; copy or decode them before destroying it. Channel targets must be IPv4
+or bracketed IPv6 literals; host names are not resolved.
 
 ## 4. Define a typed C++ service
 

@@ -1,4 +1,6 @@
-const c = @import("cares_c.zig").api;
+//! Process-wide runtime token. It used to initialize the c-ares DNS resolver; DNS was
+//! removed and channels take IP literal targets only, so it now just keeps the
+//! single-active-runtime lifecycle for API compatibility.
 const std = @import("std");
 
 const Token = struct {};
@@ -17,10 +19,6 @@ pub const Runtime = struct {
         if (active_generation.cmpxchgStrong(0, generation, .acq_rel, .acquire) != null) {
             return error.RuntimeAlreadyInitialized;
         }
-        errdefer active_generation.store(0, .release);
-        if (c.ares_library_init(c.ARES_LIB_INIT_ALL) != c.ARES_SUCCESS) {
-            return error.ResolverInitializationFailed;
-        }
         return .{ .token = &token, .generation = generation };
     }
 
@@ -28,7 +26,6 @@ pub const Runtime = struct {
     pub fn deinit(self: *Runtime) void {
         if (self.token != &token) return;
         if (active_generation.cmpxchgStrong(self.generation, 0, .acq_rel, .acquire) != null) return;
-        c.ares_library_cleanup();
         self.* = undefined;
     }
 

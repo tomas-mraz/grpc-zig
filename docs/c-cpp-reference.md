@@ -293,21 +293,19 @@ An installed package exposes the versioned shared transport through `grpc_lite::
 the static archive through `grpc_lite::c_static`.
 
 The generated bundle does not make dependency resolution offline. For a fully offline
-configuration, stage nghttp2 and c-ares archives separately, hash them, and enable the
-network guard:
+configuration, stage the nghttp2 archive separately, hash it, and enable the network
+guard:
 
 ```bash
 cmake -S grpc-lite -B build \
   -DGRPC_LITE_TRANSPILED_C_DIR="$PWD/grpc-lite-transpiled-c-0.4.0-linux-x86_64" \
   -DGRPC_LITE_NO_NETWORK=ON \
   -DGRPC_LITE_NGHTTP2_URL="file://$PWD/deps/nghttp2.tar.gz" \
-  -DGRPC_LITE_NGHTTP2_URL_HASH=SHA256=... \
-  -DGRPC_LITE_CARES_URL="file://$PWD/deps/c-ares.tar.gz" \
-  -DGRPC_LITE_CARES_URL_HASH=SHA256=...
+  -DGRPC_LITE_NGHTTP2_URL_HASH=SHA256=...
 ```
 
-Without `GRPC_LITE_NO_NETWORK`, nghttp2 may use the nested source directory and both
-dependencies otherwise use their pinned archives.
+Without `GRPC_LITE_NO_NETWORK`, nghttp2 may use the nested source directory and otherwise
+uses its pinned archive.
 
 ## Low-Level C++ API
 
@@ -316,8 +314,8 @@ including `grpc_lite::Runtime`, `Channel`, `ClientStream`, `Server`, `Metadata`,
 `Status`. This is the event-driven API for applications that need ownership and streaming
 control without using C directly.
 
-Hostname channels require explicit Runtime ownership. Use
-`grpc_lite::Runtime` with `grpc_lite::Channel::CreateManaged`, or the equivalent C API.
+Channel targets are IPv4 or bracketed IPv6 literals; host names are not resolved.
+`grpc_lite::Runtime` is a no-op kept for API compatibility.
 
 ## No-Zig Bounded Executor Example
 
@@ -349,7 +347,7 @@ ctest --test-dir build-bounded --output-on-failure
 ```
 
 The bundle remains **cleartext-only Linux x86_64/ARM64**. Choose the matching
-architecture asset. CMake still needs nghttp2 and c-ares; use the offline archive
+architecture asset. CMake still needs nghttp2; use the offline archive
 options above when network access is unavailable. Zig is needed only by maintainers
 producing the generated-C asset, not by this consumer build.
 
@@ -383,8 +381,8 @@ It is source-compatible with this selected API subset, not ABI-compatible with g
 It does not provide official generated glue, CompletionQueue, callbacks/reactors, generic
 services, interceptors, or grpc-core internals.
 
-The grpcpp-shaped `grpc::CreateChannel` facade currently accepts IPv4 targets. Use the
-low-level C++ or C API when hostname resolution requires explicit Runtime ownership.
+The grpcpp-shaped `grpc::CreateChannel` facade accepts IP literal targets only, like
+every other API; host names are rejected with `INVALID_ARGUMENT`.
 
 ## Generated Services
 

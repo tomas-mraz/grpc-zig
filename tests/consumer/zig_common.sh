@@ -62,10 +62,6 @@ prefetch_native_packages() {
         'https://codeload.github.com/nghttp2/nghttp2/tar.gz/68cb6900fde14c77f0cd7add0e094a862960eb99' \
         'N-V-__8AAPOqVwAHvwAVJJjhhX72DyDtjWw--9WUZf3-uKRX' \
         'nghttp2.tar.gz'
-    prefetch_url_package \
-        'https://codeload.github.com/c-ares/c-ares/tar.gz/refs/tags/v1.34.8' \
-        'N-V-__8AAC2bMACCSbPXjtm12IrwNq-6EO8zPfR2QQy9a53e' \
-        'cares.tar.gz'
     prefetch_zigfetch_url_package \
         'https://cpucycles.cr.yp.to/libcpucycles-20260625.tar.gz' \
         'N-V-__8AAHSUBAA_Vn8NXM2L9F21QFvrTIxbH9yvxs5cO-lY' \

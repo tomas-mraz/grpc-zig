@@ -20,18 +20,16 @@ exports, toolchain constraints, and ownership/error regression fixtures.
 
 ## Runtime and Channels
 
-IPv4 literals require no global setup. Hostname targets use c-ares and require a Runtime
-initialized before the application creates threads. The Runtime must outlive every
-Channel that references it.
+Channel targets are IP literals: `127.0.0.1:50051` or a bracketed IPv6 address such as
+`[2001:db8::10]:50051`. Host names are not resolved (there is no DNS support) and
+`Channel.init` rejects them with `error.InvalidTarget`. No global setup is needed;
+`Runtime` and `ChannelOptions.runtime` remain only for source compatibility and have no
+effect.
 
 ```zig
 const grpc = @import("grpc_lite");
 
-var runtime = try grpc.Runtime.init();
-defer runtime.deinit();
-
-var channel = try grpc.Channel.init(allocator, "api.example.com:50051", .{
-    .runtime = &runtime,
+var channel = try grpc.Channel.init(allocator, "[2001:db8::10]:50051", .{
     .reconnect = .{ .allow_initial_offline = true },
 });
 defer channel.deinit();
@@ -464,15 +462,15 @@ to `b.dependency`. Selecting a backend enables TLS unless `.tls = false` is expl
   license and notices (OpenSSL: Apache-2.0; mbedTLS offers Apache-2.0).
 
 Clients trust only
-the supplied PEM CA bundle; system roots are not searched. DNS targets use hostname
-verification and SNI; with OpenSSL, IPv4 literals verify the IP SAN without SNI. TLS 1.2 or newer and ALPN `h2` are mandatory. TLS 1.2 is limited
+the supplied PEM CA bundle; system roots are not searched. Without `server_name`, the
+server certificate must name the target IP address (IP SAN); with OpenSSL no SNI is sent.
+With `server_name`, that host name is verified and sent as SNI. TLS 1.2 or newer and ALPN `h2` are mandatory. TLS 1.2 is limited
 to ECDHE AEAD suites, while TLS 1.3 uses its AES-GCM and ChaCha20-Poly1305 suites, matching
 the HTTP/2 cipher profile. The default handshake timeout is ten seconds.
 
 ```zig
-var channel = try grpc.Channel.init(allocator, "api.example.com:443", .{
-    .runtime = &runtime,
-    .tls = .{ .ca_certificates_pem = ca_pem },
+var channel = try grpc.Channel.init(allocator, "192.0.2.10:443", .{
+    .tls = .{ .ca_certificates_pem = ca_pem, .server_name = "api.example.com" },
 });
 ```
 
@@ -482,17 +480,16 @@ when the server requests one. The key must match the leaf certificate, otherwise
 `Channel.init` and may be released afterward.
 
 ```zig
-var channel = try grpc.Channel.init(allocator, "api.example.com:443", .{
-    .runtime = &runtime,
+var channel = try grpc.Channel.init(allocator, "192.0.2.10:443", .{
     .tls = .{
         .ca_certificates_pem = ca_pem,
+        .server_name = "api.example.com",
         .identity = .{ .certificate_chain_pem = client_cert_pem, .private_key_pem = client_key_pem },
     },
 });
 ```
 
-An IP literal target, IPv4 or bracketed IPv6, connects without DNS. When the server
-certificate names a host rather than the address, set `server_name`: it is sent as SNI
+When the server certificate names a host rather than the address, set `server_name`: it is sent as SNI
 and verified against the certificate instead of the target host. It must be a DNS host
 name, not an IP address; otherwise `Channel.init` fails with `error.InvalidServerName`.
 

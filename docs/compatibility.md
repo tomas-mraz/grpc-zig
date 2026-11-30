@@ -5,8 +5,8 @@ description: Supported platforms, protocols, and integration boundaries.
 
 # Compatibility
 
-grpc-lite supports Linux x86_64 and ARM64. Client DNS resolves IPv4 candidates;
-listeners and native transport use IPv4.
+grpc-lite supports Linux x86_64 and ARM64. Clients connect to IPv4 or IPv6 literal
+addresses only; there is no DNS resolution. Listeners use IPv4 or IPv6 literals.
 
 | Capability | Support |
 | --- | --- |

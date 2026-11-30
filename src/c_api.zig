@@ -319,7 +319,6 @@ pub fn grpc_lite_runtime_create(out_runtime: ?*?*RuntimeHandle) callconv(.c) Err
         allocator.destroy(storage);
         return switch (err) {
             error.RuntimeAlreadyInitialized => .invalid_state,
-            error.ResolverInitializationFailed => .unavailable,
             else => .internal,
         };
     };
@@ -449,7 +448,6 @@ fn createChannel(
     }) catch |err| return switch (err) {
         error.OutOfMemory => .out_of_memory,
         error.InvalidTarget, error.InvalidReconnectOptions, error.InvalidMaxResponseHeaderListSize => .invalid_argument,
-        error.RuntimeRequired, error.RuntimeNotInitialized => .invalid_state,
         else => .unavailable,
     };
     output.* = @ptrCast(storage);

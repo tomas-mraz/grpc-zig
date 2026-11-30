@@ -172,7 +172,7 @@ handle does **not** make a destroyed Channel queryable. Synchronize shared outpu
 **Not a heap budget:** do not sum reserved capacities, stream charges and socket bytes
 as a deduplicated memory total. Unbudgeted costs include unary responses and copied
 results; metadata/HPACK, decoder and compression workspace; ArrayList spare capacity;
-concurrent send temporaries; TLS and dependency allocations (nghttp2/libxev/c-ares);
+concurrent send temporaries; TLS and dependency allocations (nghttp2/libxev);
 allocator overhead/caches; C handles and C++/protobuf copies; application queues,
 retained server controls, thread stacks and kernel socket buffers. Snapshots omit
 live heap, decoder occupancy, business queue depth/latency, CPU and generic post-ACK

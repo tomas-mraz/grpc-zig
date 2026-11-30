@@ -5,7 +5,6 @@ const build_options = @import("grpc_lite_options");
 
 const c = @import("c.zig");
 const c_api = @import("c_api.zig");
-const cares_adapter = @import("cares_adapter.zig");
 const deadline = @import("deadline.zig");
 const fast_clock = @import("fast_clock.zig");
 const version_info = @import("version.zig");
@@ -147,7 +146,6 @@ test "version is available" {
 test {
     _ = c;
     _ = c_api;
-    _ = cares_adapter;
     _ = call;
     _ = channel;
     _ = compression;

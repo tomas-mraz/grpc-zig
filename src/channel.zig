@@ -2,7 +2,6 @@ const std = @import("std");
 const builtin = @import("builtin");
 const build_options = @import("grpc_lite_options");
 const c = @import("c.zig").api;
-const cares_adapter = @import("cares_adapter.zig");
 const xev = @import("xev");
 const call = @import("call.zig");
 const Compression = @import("compression.zig").Compression;
@@ -315,6 +314,8 @@ const ChannelOptions = struct {
     max_response_header_list_size: u32 = 64 * 1024,
     write_high_watermark_bytes: usize = 1024 * 1024,
     write_low_watermark_bytes: usize = 512 * 1024,
+    /// Ignored. Targets are IP literals, so no DNS resolver runtime is needed; the
+    /// field remains for source compatibility.
     runtime: ?*Runtime = null,
     tls: ?TlsOptions = null,
     reconnect: ?ReconnectOptions = null,
@@ -469,11 +470,8 @@ pub const Channel = struct {
         );
         fast_clock.warmup(syncIo());
         const parsed = try parseTarget(target);
-        const literal_address = std.Io.net.IpAddress.parse(parsed.host, parsed.port) catch null;
-        if (literal_address == null) {
-            const runtime = options.runtime orelse return error.RuntimeRequired;
-            if (!runtime.isInitialized()) return error.RuntimeNotInitialized;
-        }
+        // Host names are not resolved: DNS support was removed, targets are IP literals.
+        const address = std.Io.net.IpAddress.parse(parsed.host, parsed.port) catch return error.InvalidTarget;
         const impl = try allocator.create(Impl);
         errdefer allocator.destroy(impl);
         const serialized_allocator = try allocator.create(SerializedAllocator);
@@ -489,8 +487,7 @@ pub const Channel = struct {
             .allocator = undefined,
             .host = undefined,
             .port = parsed.port,
-            .runtime = options.runtime,
-            .literal_address = literal_address,
+            .address = address,
             .authority = undefined,
             .user_agent = undefined,
             .initial_stream_window_size = options.initial_stream_window_size,
@@ -579,7 +576,6 @@ pub const Channel = struct {
             std.debug.assert(impl.deadline_heap_index == null);
             std.debug.assert(impl.reconnect_heap_index == null);
             impl.deadline_heap.deinit(impl.allocator);
-            if (impl.resolved_addresses.len != 0) impl.allocator.free(impl.resolved_addresses);
             return if (canceled) error.Canceled else error.ConnectionFailed;
         }
 
@@ -762,7 +758,6 @@ pub const Channel = struct {
         if (comptime build_options.tls) {
             if (impl.tls_config) |config| config.destroy();
         }
-        if (impl.resolved_addresses.len != 0) impl.allocator.free(impl.resolved_addresses);
         impl.async_handle.deinit();
         impl.deadline_timer.deinit();
         impl.allocator.free(impl.user_agent);
@@ -778,8 +773,7 @@ pub const Channel = struct {
 };
 
 const State = enum { starting, running, stopping, stopped };
-const ConnectionState = enum { resolving, connecting, handshaking, active, draining, backing_off, closing };
-const ResolveState = enum { idle, pending, ready, failed, cancelled };
+const ConnectionState = enum { connecting, handshaking, active, draining, backing_off, closing };
 
 const TestObserver = if (builtin.is_test) struct {
     // Per-channel one-shot faults; dormant unless a test arms them.
@@ -812,8 +806,7 @@ const Impl = struct {
     allocator: std.mem.Allocator,
     host: [:0]u8,
     port: u16,
-    runtime: ?*Runtime,
-    literal_address: ?std.Io.net.IpAddress,
+    address: std.Io.net.IpAddress,
     authority: []u8,
     user_agent: []u8,
     initial_stream_window_size: u32,
@@ -886,11 +879,6 @@ const Impl = struct {
     deadline_heap: std.ArrayList(DeadlineEntry) = .empty,
     connected: bool = false,
     connection_state: ConnectionState = .connecting,
-    resolver: cares_adapter.Adapter = undefined,
-    resolver_initialized: bool = false,
-    resolve_state: ResolveState = .idle,
-    resolved_addresses: []std.Io.net.IpAddress = &.{},
-    next_address: usize = 0,
     connection_generation: std.atomic.Value(usize) = .init(0),
     // Loop-owned attempt classification must not depend on the wrapping I/O generation.
     tcp_attempt: enum { none, initial, subsequent } = .none,
@@ -1923,17 +1911,6 @@ fn runLoop(impl: *Impl) void {
         return;
     };
     impl.loop_initialized = true;
-    if (impl.literal_address == null) {
-        impl.resolver.init(impl.allocator, &impl.loop) catch {
-            impl.logger.write(.err, "channel resolver initialization failed target={s}", .{impl.authority});
-            impl.signalStartup(false);
-            impl.loop.deinit();
-            impl.loop_initialized = false;
-            impl.markStopped();
-            return;
-        };
-        impl.resolver_initialized = true;
-    }
     impl.async_handle.wait(&impl.loop, &impl.async_completion, Impl, impl, onAsync);
     if (impl.reconnect_options) |options| {
         if (options.allow_initial_offline) impl.signalStartup(true);
@@ -1953,10 +1930,6 @@ fn runLoop(impl: *Impl) void {
     impl.session = null;
     impl.loop.deinit();
     impl.loop_initialized = false;
-    if (impl.resolver_initialized) {
-        impl.resolver.deinitAfterLoop();
-        impl.resolver_initialized = false;
-    }
     std.debug.assert(impl.deadline_heap.items.len == 0);
     std.debug.assert(impl.deadline_heap_index == null);
     std.debug.assert(impl.reconnect_heap_index == null);
@@ -1966,23 +1939,7 @@ fn runLoop(impl: *Impl) void {
 }
 
 fn startConnection(impl: *Impl) !void {
-    const address = impl.literal_address orelse address: {
-        switch (impl.resolve_state) {
-            .idle => {
-                impl.resolve_state = .pending;
-                impl.connection_state = .resolving;
-                try impl.resolver.resolve(impl.host, impl.port, impl, onResolved);
-                return;
-            },
-            .pending => return,
-            .ready => {},
-            .failed, .cancelled => return error.ConnectionFailed,
-        }
-        if (impl.next_address >= impl.resolved_addresses.len) return error.ConnectionFailed;
-        const candidate = impl.resolved_addresses[impl.next_address];
-        impl.next_address += 1;
-        break :address candidate;
-    };
+    const address = impl.address;
     impl.tcp = try xev.TCP.init(address);
     impl.tcp_initialized = true;
     impl.close_submitted = false;
@@ -2007,41 +1964,6 @@ fn startConnection(impl: *Impl) !void {
     impl.recordTcpConnectAttempt();
     impl.tcp.connect(&impl.loop, &impl.connect_completion, address, Impl, impl, onConnect);
     observeTestIo(impl);
-}
-
-fn onResolved(context: ?*anyopaque, result: cares_adapter.ResolveResult) void {
-    const impl: *Impl = @ptrCast(@alignCast(context.?));
-    switch (result) {
-        .addresses => |addresses| {
-            if (impl.resolved_addresses.len != 0) impl.allocator.free(impl.resolved_addresses);
-            impl.resolved_addresses = addresses;
-            impl.next_address = 0;
-            impl.resolve_state = .ready;
-        },
-        .failed => impl.resolve_state = .failed,
-        .cancelled => impl.resolve_state = .cancelled,
-    }
-    impl.async_handle.notify() catch @panic("resolver wakeup failed");
-}
-
-fn continueResolvedConnection(impl: *Impl) void {
-    if (impl.connection_state != .resolving) return;
-    switch (impl.resolve_state) {
-        .pending, .idle => return,
-        .ready => startConnection(impl) catch {
-            scheduleReconnect(impl, "name resolution failed");
-        },
-        .failed, .cancelled => {
-            scheduleReconnect(impl, "name resolution failed");
-        },
-    }
-}
-
-fn clearResolvedAddresses(impl: *Impl) void {
-    if (impl.resolved_addresses.len != 0) impl.allocator.free(impl.resolved_addresses);
-    impl.resolved_addresses = &.{};
-    impl.next_address = 0;
-    impl.resolve_state = .idle;
 }
 
 fn initializeSession(impl: *Impl) !void {
@@ -2080,15 +2002,7 @@ fn onConnect(impl_: ?*Impl, loop: *xev.Loop, _: *xev.Completion, _: xev.TCP, res
     impl.connect_active = false;
     defer submitCloseIfReady(impl, loop);
     result catch {
-        if (impl.literal_address != null) {
-            failConnectionCandidate(impl, "connection failed");
-        } else {
-            if (impl.session) |session| c.nghttp2_session_del(session);
-            impl.session = null;
-            clearTlsConnection(impl);
-            impl.serialized_allocator.operational.setConnectionActive(false);
-            impl.connection_state = .closing;
-        }
+        failConnectionCandidate(impl, "connection failed");
         return .disarm;
     };
     socket_options.enableTcpNoDelay(impl.tcp.fd) catch {
@@ -2129,7 +2043,6 @@ fn onConnect(impl_: ?*Impl, loop: *xev.Loop, _: *xev.Completion, _: xev.TCP, res
 fn activateConnection(impl: *Impl) !void {
     clearTlsHandshakeDeadline(impl);
     clearReconnectDeadline(impl);
-    clearResolvedAddresses(impl);
     impl.connection_state = .active;
     try flush(impl);
     impl.mutex.lockUncancelable(syncIo());
@@ -2166,10 +2079,6 @@ fn onAsync(impl_: ?*Impl, _: *xev.Loop, _: *xev.Completion, result: xev.Async.Wa
     processStreamWakes(impl);
     processPending(impl);
     switch (impl.connection_state) {
-        .resolving => {
-            continueResolvedConnection(impl);
-            scheduleDeadlineTimer(impl);
-        },
         .active => {},
         .draining => {
             if (impl.operations.count() == 0 and impl.streams.count() == 0) beginReconnect(impl);
@@ -3685,7 +3594,6 @@ fn beginReconnect(impl: *Impl) void {
     impl.connection_state = .closing;
     impl.reconnect_after_close = false;
     impl.connected = false;
-    clearResolvedAddresses(impl);
     if (impl.session) |session| {
         c.nghttp2_session_del(session);
         impl.session = null;
@@ -3717,7 +3625,6 @@ fn handleTransportFailure(impl: *Impl, reason: []const u8) void {
     impl.logger.write(.warn, "channel connection lost target={s} reason={s}", .{ impl.authority, reason });
     impl.reconnect_after_close = true;
     impl.connected = false;
-    clearResolvedAddresses(impl);
     clearTlsHandshakeDeadline(impl);
     impl.mutex.lockUncancelable(syncIo());
     impl.accepting_streams = false;
@@ -3794,7 +3701,6 @@ fn scheduleReconnect(impl: *Impl, reason: []const u8) void {
         beginStop(impl, reason);
         return;
     }
-    clearResolvedAddresses(impl);
     impl.connection_state = .backing_off;
     impl.reconnect_after_close = false;
     impl.signalStartup(true);
@@ -3842,23 +3748,15 @@ fn jitterReconnectBackoffNs(options: ReconnectOptions, base: u64, random: u64) u
 }
 
 fn failConnectionCandidate(impl: *Impl, reason: []const u8) void {
-    if (impl.literal_address != null or impl.next_address >= impl.resolved_addresses.len) {
-        if (!canReconnect(impl)) {
-            impl.signalStartup(false);
-            beginStop(impl, reason);
-            return;
-        }
-        impl.reconnect_after_close = true;
-    } else {
-        impl.reconnect_after_close = false;
+    if (!canReconnect(impl)) {
+        impl.signalStartup(false);
+        beginStop(impl, reason);
+        return;
     }
+    impl.reconnect_after_close = true;
     // TLS can activate successfully and then fail its immediate plaintext read.
     // Consume the active gauge once, shared with the ordinary failure path.
-    if (impl.reconnect_after_close) {
-        impl.serialized_allocator.operational.retireForRecovery();
-    } else {
-        impl.serialized_allocator.operational.setConnectionActive(false);
-    }
+    impl.serialized_allocator.operational.retireForRecovery();
     impl.connection_state = .closing;
     impl.connected = false;
     if (impl.session) |session| {
@@ -3966,7 +3864,6 @@ fn beginStop(impl: *Impl, reason: []const u8) void {
     impl.connected = false;
     clearTlsHandshakeDeadline(impl);
     clearReconnectDeadline(impl);
-    if (impl.resolver_initialized) impl.resolver.shutdown();
     impl.mutex.lockUncancelable(syncIo());
     impl.accepting_streams = false;
     if (impl.state == .starting) {
@@ -4565,8 +4462,7 @@ fn initTestImpl(impl: *Impl, serialized_allocator: *SerializedAllocator, host: [
         .allocator = undefined,
         .host = host,
         .port = 1,
-        .runtime = null,
-        .literal_address = std.Io.net.IpAddress.parseIp4("127.0.0.1", 1) catch unreachable,
+        .address = std.Io.net.IpAddress.parseIp4("127.0.0.1", 1) catch unreachable,
         .authority = &.{},
         .user_agent = &.{},
         .initial_stream_window_size = 64 * 1024,
@@ -7718,7 +7614,7 @@ test "IPv6 literals bypass DNS and carry unary and bidirectional messages" {
         const target = try std.fmt.bufPrint(&buffer, "[::1]:{d}", .{try test_server.port()});
         var channel = try Channel.init(std.testing.allocator, target, .{});
         defer channel.deinit();
-        try std.testing.expect(channel.impl.literal_address.? == .ip6);
+        try std.testing.expect(channel.impl.address == .ip6);
         try std.testing.expectEqualStrings("::1", channel.impl.host);
         try std.testing.expectEqualStrings(target, channel.impl.authority);
         var result = try channel.callUnary(std.testing.allocator, "/test.Ipv6/Unary", "ipv6", .{});
@@ -7751,41 +7647,13 @@ test "IPv6 literals bypass DNS and carry unary and bidirectional messages" {
     }
 }
 
-test "channel resolves an IPv4 hostname with c-ares" {
-    const server = @import("server.zig");
-    const service = @import("service.zig");
-
+test "channel rejects host name targets without resolving them" {
     var runtime = try Runtime.init();
     defer runtime.deinit();
-
-    const Handler = struct {
-        fn handle(
-            _: *@This(),
-            allocator: std.mem.Allocator,
-            _: *service.ServerContext,
-            request: []const u8,
-        ) !service.UnaryResponse {
-            return service.UnaryResponse.ok(allocator, request);
-        }
-    };
-    var handler = Handler{};
-    var test_server = try server.Server.init(std.testing.allocator, .{});
-    defer test_server.deinit();
-    try test_server.registerUnary(
-        "/test.Dns/Unary",
-        service.UnaryHandler.bind(Handler, &handler, Handler.handle),
-    );
-    try test_server.start();
-
-    var target_buffer: [32]u8 = undefined;
-    const target = try std.fmt.bufPrint(&target_buffer, "localhost:{d}", .{try test_server.port()});
-    var channel = try Channel.init(std.testing.allocator, target, .{ .runtime = &runtime });
-    defer channel.deinit();
-
-    var result = try channel.callUnary(std.testing.allocator, "/test.Dns/Unary", "resolved", .{});
-    defer result.deinit();
-    try std.testing.expect(result.status.isOk());
-    try std.testing.expectEqualStrings("resolved", result.payload);
+    for ([_][]const u8{ "localhost:50051", "backend.example.com:443" }) |target| {
+        try std.testing.expectError(error.InvalidTarget, Channel.init(std.testing.allocator, target, .{}));
+        try std.testing.expectError(error.InvalidTarget, Channel.init(std.testing.allocator, target, .{ .runtime = &runtime }));
+    }
 }
 
 test "manual receive flow control preserves unary messages larger than the initial window" {
@@ -9555,15 +9423,12 @@ fn testTlsUnaryBatches(high: usize) !void {
     );
     try test_server.start();
 
-    var runtime = try Runtime.init();
-    defer runtime.deinit();
     var target_buffer: [32]u8 = undefined;
-    const target = try std.fmt.bufPrint(&target_buffer, "localhost:{d}", .{try test_server.port()});
+    const target = try std.fmt.bufPrint(&target_buffer, "127.0.0.1:{d}", .{try test_server.port()});
     var channel = try Channel.init(transport_allocator.allocator(), target, .{
         .write_high_watermark_bytes = high,
         .write_low_watermark_bytes = high / 2,
-        .runtime = &runtime,
-        .tls = .{ .ca_certificates_pem = certificate },
+        .tls = .{ .server_name = "localhost", .ca_certificates_pem = certificate },
     });
     defer channel.deinit();
 
@@ -9672,13 +9537,10 @@ test "channel and server exchange a unary call over mutual TLS" {
     );
     try test_server.start();
 
-    var runtime = try Runtime.init();
-    defer runtime.deinit();
     var target_buffer: [32]u8 = undefined;
-    const target = try std.fmt.bufPrint(&target_buffer, "localhost:{d}", .{try test_server.port()});
+    const target = try std.fmt.bufPrint(&target_buffer, "127.0.0.1:{d}", .{try test_server.port()});
     var channel = try Channel.init(std.testing.allocator, target, .{
-        .runtime = &runtime,
-        .tls = .{ .ca_certificates_pem = certificate, .identity = .{
+        .tls = .{ .server_name = "localhost", .ca_certificates_pem = certificate, .identity = .{
             .certificate_chain_pem = @embedFile("testdata/mtls/client.pem"),
             .private_key_pem = @embedFile("testdata/mtls/client-key.pem"),
         } },
@@ -9842,15 +9704,12 @@ test "TLS channel replaces a server-idle connection for a later RPC" {
     );
     try test_server.start();
 
-    var runtime = try Runtime.init();
-    defer runtime.deinit();
     var target_buffer: [32]u8 = undefined;
-    const target = try std.fmt.bufPrint(&target_buffer, "localhost:{d}", .{try test_server.port()});
+    const target = try std.fmt.bufPrint(&target_buffer, "127.0.0.1:{d}", .{try test_server.port()});
     logger.write(.debug, "test: initializing channel", .{});
     var channel = try Channel.init(std.testing.allocator, target, .{
-        .runtime = &runtime,
         .logger = logger,
-        .tls = .{ .ca_certificates_pem = certificate },
+        .tls = .{ .server_name = "localhost", .ca_certificates_pem = certificate },
     });
     defer channel.deinit();
 
@@ -9986,13 +9845,10 @@ test "channel and server exchange a bidirectional stream over TLS" {
     });
     try test_server.start();
 
-    var runtime = try Runtime.init();
-    defer runtime.deinit();
     var target_buffer: [32]u8 = undefined;
-    const target = try std.fmt.bufPrint(&target_buffer, "localhost:{d}", .{try test_server.port()});
+    const target = try std.fmt.bufPrint(&target_buffer, "127.0.0.1:{d}", .{try test_server.port()});
     var channel = try Channel.init(std.testing.allocator, target, .{
-        .runtime = &runtime,
-        .tls = .{ .ca_certificates_pem = certificate },
+        .tls = .{ .server_name = "localhost", .ca_certificates_pem = certificate },
     });
     defer channel.deinit();
 

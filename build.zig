@@ -43,6 +43,10 @@ pub fn build(b: *std.Build) void {
     const backend = b.option(enum { openssl, mbedtls }, "tls-backend", "Enable native TLS with this backend");
     const enable_tls = b.option(bool, "tls", "Enable native TLS (defaults to OpenSSL)") orelse (backend != null);
     const use_mbedtls = enable_tls and (backend orelse .openssl) == .mbedtls;
+    // Zig's --libc paths file, for targets whose libc Zig does not ship (Android NDK).
+    // Used by the native C dependency builds and the C binding translation; the
+    // consumer sets the same file on its own compile step.
+    const libc_file = b.option(std.Build.LazyPath, "libc", "libc paths file (zig --libc) for the C dependencies, e.g. Android NDK Bionic");
     const enable_zio = b.option(bool, "zio", "Build zio examples and integration tests") orelse false;
     const enable_protobuf = b.option(
         bool,
@@ -146,6 +150,7 @@ pub fn build(b: *std.Build) void {
         if (mbedtls_dependency) |dependency| dependency.path("") else null,
         if (gperftools_dependency) |dependency| dependency.path("") else null,
         target,
+        libc_file,
         optimize,
         sanitizers,
         enable_gperftools,
@@ -168,15 +173,15 @@ pub fn build(b: *std.Build) void {
     grpc_lite.addIncludePath(native.nghttp2_include);
     grpc_lite.addObjectFile(native.nghttp2_archive);
     if (target.result.os.tag != .windows) addCpuCycles(b, grpc_lite, cpucycles_dependency, target);
-    addCBindings(b, grpc_lite, "nghttp2_bindings", "#define _FORTIFY_SOURCE 0\n#include <nghttp2/nghttp2.h>\n", target);
-    if (target.result.os.tag != .windows) addCBindings(b, grpc_lite, "cpucycles_bindings", "#include <cpucycles.h>\n#include <stdio.h>\n", target);
+    addCBindings(b, grpc_lite, "nghttp2_bindings", "#define _FORTIFY_SOURCE 0\n#include <nghttp2/nghttp2.h>\n", target, libc_file);
+    if (target.result.os.tag != .windows) addCBindings(b, grpc_lite, "cpucycles_bindings", "#include <cpucycles.h>\n#include <stdio.h>\n", target, libc_file);
     if (mbedtls_dependency) |dependency| {
         grpc_lite.addIncludePath(dependency.path("include"));
         grpc_lite.addIncludePath(b.path("tools"));
         grpc_lite.addObjectFile(native.mbedtls_archive.?);
         addCBindings(b, grpc_lite, "mbedtls_bindings", "#define MBEDTLS_USER_CONFIG_FILE \"mbedtls_user_config.h\"\n" ++
             "#include <psa/crypto.h>\n#include <mbedtls/ctr_drbg.h>\n#include <mbedtls/entropy.h>\n" ++
-            "#include <mbedtls/error.h>\n#include <mbedtls/pk.h>\n#include <mbedtls/ssl.h>\n#include <mbedtls/x509_crt.h>\n", target);
+            "#include <mbedtls/error.h>\n#include <mbedtls/pk.h>\n#include <mbedtls/ssl.h>\n#include <mbedtls/x509_crt.h>\n", target, libc_file);
     }
     const openssl_libdir: ?std.Build.LazyPath = if (enable_tls and !use_mbedtls) blk: {
         const include: std.Build.LazyPath = .{ .cwd_relative = std.mem.trim(u8, b.run(&.{ "pkg-config", "--variable=includedir", "libssl" }), " \t\r\n") };
@@ -252,7 +257,7 @@ pub fn build(b: *std.Build) void {
         xev.omit_frame_pointer = false;
 
         grpc_lite_gperftools.?.addIncludePath(dependency.path("src"));
-        addCBindings(b, grpc_lite_gperftools.?, "gperftools_bindings", "#include <gperftools/profiler.h>\n#include <gperftools/heap-profiler.h>\n#include <gperftools/malloc_extension_c.h>\n", target);
+        addCBindings(b, grpc_lite_gperftools.?, "gperftools_bindings", "#include <gperftools/profiler.h>\n#include <gperftools/heap-profiler.h>\n#include <gperftools/malloc_extension_c.h>\n", target, libc_file);
         applySanitizers(grpc_lite_gperftools.?, sanitizers);
         grpc_lite_gperftools.?.omit_frame_pointer = false;
 
@@ -297,7 +302,8 @@ pub fn build(b: *std.Build) void {
         grpc_lite.linkSystemLibrary("bcrypt", .{});
         grpc_lite.linkSystemLibrary("ws2_32", .{});
     }
-    if (target.result.os.tag == .linux) {
+    // Android's Bionic has pthread, dl and rt functions in libc.
+    if (target.result.os.tag == .linux and !target.result.abi.isAndroid()) {
         grpc_lite.linkSystemLibrary("pthread", .{});
         grpc_lite.linkSystemLibrary("dl", .{});
         grpc_lite.linkSystemLibrary("rt", .{});
@@ -1147,6 +1153,7 @@ fn addNativeDependencies(
     mbedtls_source_dir: ?std.Build.LazyPath,
     gperftools_source_dir: ?std.Build.LazyPath,
     target: std.Build.ResolvedTarget,
+    libc_file: ?std.Build.LazyPath,
     optimize: std.builtin.OptimizeMode,
     sanitizers: Sanitizers,
     enable_gperftools: bool,
@@ -1169,6 +1176,7 @@ fn addNativeDependencies(
         cc,
         cxx,
         target_triple,
+        libc_file,
         sanitizers,
         false,
         false,
@@ -1183,6 +1191,7 @@ fn addNativeDependencies(
             cc,
             cxx,
             target_triple,
+            libc_file,
             sanitizers,
             false,
             false,
@@ -1199,6 +1208,7 @@ fn addNativeDependencies(
             cc,
             cxx,
             target_triple,
+            libc_file,
             sanitizers,
             enable_gperftools,
             enable_tcmalloc,
@@ -1223,6 +1233,7 @@ fn addNativeBuild(
     cc: []const u8,
     cxx: []const u8,
     target_triple: []const u8,
+    libc_file: ?std.Build.LazyPath,
     sanitizers: Sanitizers,
     enable_gperftools: bool,
     enable_tcmalloc: bool,
@@ -1247,6 +1258,7 @@ fn addNativeBuild(
         if (enable_gperftools) "true" else "false",
         if (enable_tcmalloc) "true" else "false",
     });
+    if (libc_file) |file| run.addFileArg(file) else run.addArg("");
     return output;
 }
 
@@ -1339,13 +1351,27 @@ fn addCpuCycles(
     }
 }
 
-fn addCBindings(b: *std.Build, module: *std.Build.Module, name: []const u8, header: []const u8, target: std.Build.ResolvedTarget) void {
+fn addCBindings(b: *std.Build, module: *std.Build.Module, name: []const u8, header: []const u8, target: std.Build.ResolvedTarget, libc_file: ?std.Build.LazyPath) void {
     const files = b.addWriteFiles();
     const input = files.add(b.fmt("{s}.h", .{name}), header);
-    const translate = b.addSystemCommand(&.{ b.graph.zig_exe, "translate-c", "-lc", "-target", target.result.zigTriple(b.allocator) catch @panic("OOM") });
+    // Zig 0.17 translate-c reaches the host's glibc headers through the
+    // `#include_next <limits.h>` of the Android NDK headers, whatever --libc says.
+    // The bindings only need the C dependencies' declarations and types, which
+    // are the same for glibc on the same architecture, so Android is translated
+    // as glibc; the module itself is still compiled against Bionic.
+    const android = target.result.abi.isAndroid();
+    const triple = if (android)
+        b.fmt("{s}-linux-gnu", .{@tagName(target.result.cpu.arch)})
+    else
+        target.result.zigTriple(b.allocator) catch @panic("OOM");
+    const translate = b.addSystemCommand(&.{ b.graph.zig_exe, "translate-c", "-lc", "-target", triple });
     for (module.include_dirs.items) |include| switch (include) {
         .path, .path_system, .path_after => |path| translate.addPrefixedDirectoryArg("-I", path),
         else => {},
+    };
+    if (libc_file) |file| if (!android) {
+        translate.addArg("--libc");
+        translate.addFileArg(file);
     };
     translate.addFileArg(input);
     module.addImport(name, b.createModule(.{ .root_source_file = translate.captureStdOut(.{ .basename = b.fmt("{s}.zig", .{name}) }), .target = target, .link_libc = true }));

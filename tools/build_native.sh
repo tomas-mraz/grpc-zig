@@ -15,8 +15,14 @@ sanitize_thread=${11}
 sanitize_c=${12}
 enable_gperftools=${13}
 enable_tcmalloc=${14}
+# Optional Zig libc paths file for targets whose libc Zig does not ship (Android).
+libc_file=${15:-}
 
 c_flags=(-fvisibility=hidden)
+# The archives may end up in a shared library (Android builds the app as one).
+if [[ "$target_triple" != *windows* ]]; then
+    c_flags+=(-fPIC)
+fi
 
 if [[ "$sanitize_thread" == true && "$sanitize_c" == true ]]; then
     printf 'ThreadSanitizer and UndefinedBehaviorSanitizer are mutually exclusive\n' >&2
@@ -48,7 +54,17 @@ for tool in ar ranlib; do
     chmod +x "$tool_dir/$tool"
 done
 
+libc_options=()
+if [[ -n "$libc_file" ]]; then
+    # zig cc reads the libc paths from ZIG_LIBC. It cannot link executables
+    # against such a libc, so CMake checks compile static libraries instead.
+    ZIG_LIBC=$(realpath "$libc_file")
+    export ZIG_LIBC
+    libc_options+=(-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY)
+fi
+
 common_options=(
+    "${libc_options[@]}"
     -S "$source_dir"
     -B "$build_dir"
     "-DCMAKE_AR=$tool_dir/ar"

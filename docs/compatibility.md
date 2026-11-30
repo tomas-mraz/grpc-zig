@@ -8,6 +8,18 @@ description: Supported platforms, protocols, and integration boundaries.
 grpc-lite supports Linux x86_64 and ARM64. Clients connect to IPv4 or IPv6 literal
 addresses only; there is no DNS resolution. Listeners use IPv4 or IPv6 literals.
 
+Windows x86_64 and ARM64 (`*-windows-gnu`) build from Linux with mbedTLS and the libxev
+IOCP backend; they are not run or tested yet. On Windows the fast clock uses the
+monotonic clock (libcpucycles is not built) and multi-reactor servers are unavailable
+(no `SO_REUSEPORT`).
+
+Android (`aarch64-linux-android`) builds from Linux with mbedTLS and the libxev epoll
+backend (apps may not use io_uring); not run or tested yet. Zig ships no Bionic, so the
+consumer passes its NDK libc paths file with `-Dlibc=<file>` (the `sys_include_dir`
+must be the architecture directory, e.g. `usr/include/aarch64-linux-android`) and sets
+the same file on its own compile step. The C dependencies are built with `-fPIC`, so
+they link into shared libraries such as an Android app.
+
 | Capability | Support |
 | --- | --- |
 | Unary, client/server streaming, bidirectional streaming | Raw Zig, typed Zig and selected synchronous C++ APIs |

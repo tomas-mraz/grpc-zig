@@ -55,6 +55,7 @@ mise run example-zio-typed
 - The native Zig transport supports raw unary and full-duplex streaming over cleartext or TLS IPv4, plus basic IPv6 literal-address transport (extended TLS verification pending).
 - The insecure Linux x86_64 and ARM64 transpiled-C release bundle supports cleartext transport only.
 - Clients take IPv4 or IPv6 literal targets only; there is no DNS resolver (c-ares was removed).
+- Windows (`*-windows-gnu`, mbedTLS, libxev IOCP) and Android (`-Dlibc=<NDK libc file>`, mbedTLS, libxev epoll) cross-compile from Linux but are not run or tested yet.
 
 Keep C types private to transport modules. Keep protobuf out of `src/root.zig` so the
 raw transport remains independently usable. The optional C++ compatibility layer must

@@ -68,6 +68,9 @@ pub const TlsOptions = struct {
     ca_certificates_pem: []const u8,
     /// Client certificate for mutual TLS, presented when the server requests one.
     identity: ?TlsIdentity = null,
+    /// Host name sent as SNI and verified against the server certificate instead of the
+    /// target host. Needed for IP literal targets whose certificate names a host.
+    server_name: ?[]const u8 = null,
     handshake_timeout_ns: u64 = 10 * std.time.ns_per_s,
 };
 
@@ -453,6 +456,7 @@ pub const Channel = struct {
         if (options.tls != null and !build_options.tls) return error.TlsUnavailable;
         if (options.tls) |tls_options| {
             if (tls_options.handshake_timeout_ns == 0) return error.InvalidTlsHandshakeTimeout;
+            if (tls_options.server_name) |name| try validateServerName(name);
         }
         if (options.reconnect) |reconnect| try validateReconnectOptions(reconnect);
         if (options.max_response_header_list_size == 0) {
@@ -465,7 +469,7 @@ pub const Channel = struct {
         );
         fast_clock.warmup(syncIo());
         const parsed = try parseTarget(target);
-        const literal_address = std.Io.net.IpAddress.parseIp4(parsed.host, parsed.port) catch null;
+        const literal_address = std.Io.net.IpAddress.parse(parsed.host, parsed.port) catch null;
         if (literal_address == null) {
             const runtime = options.runtime orelse return error.RuntimeRequired;
             if (!runtime.isInitialized()) return error.RuntimeNotInitialized;
@@ -524,6 +528,11 @@ pub const Channel = struct {
         errdefer impl.allocator.free(host);
         const authority = try impl.allocator.dupe(u8, target);
         errdefer impl.allocator.free(authority);
+        const tls_server_name: ?[:0]u8 = if (options.tls) |tls_options|
+            if (tls_options.server_name) |name| try impl.allocator.dupeSentinel(u8, name, 0) else null
+        else
+            null;
+        errdefer if (tls_server_name) |name| impl.allocator.free(name);
         const user_agent = try impl.allocator.dupe(u8, options.user_agent);
         errdefer impl.allocator.free(user_agent);
 
@@ -534,6 +543,7 @@ pub const Channel = struct {
 
         impl.host = host;
         impl.authority = authority;
+        impl.tls_server_name = tls_server_name;
         impl.user_agent = user_agent;
         impl.async_handle = async_handle;
         impl.deadline_timer = deadline_timer;
@@ -758,6 +768,7 @@ pub const Channel = struct {
         impl.allocator.free(impl.user_agent);
         impl.allocator.free(impl.authority);
         impl.allocator.free(impl.host);
+        if (impl.tls_server_name) |name| impl.allocator.free(name);
         const backing_allocator = impl.backing_allocator;
         const serialized_allocator = impl.serialized_allocator;
         backing_allocator.destroy(impl);
@@ -810,6 +821,8 @@ const Impl = struct {
     write_high_watermark_bytes: usize,
     write_low_watermark_bytes: usize,
     tls_config: ?*tls_record.Config = null,
+    /// TlsOptions.server_name; SNI and certificate verification use `host` when null.
+    tls_server_name: ?[:0]u8 = null,
     tls_handshake_timeout_ns: u64 = 0,
     tls_handshake_deadline_ns: ?u64 = null,
     deadline_heap_index: ?usize = null,
@@ -1984,7 +1997,7 @@ fn startConnection(impl: *Impl) !void {
     };
     if (comptime build_options.tls) {
         if (impl.tls_config) |config| {
-            impl.tls_session = tls_record.Session.create(impl.allocator, config, impl.host) catch {
+            impl.tls_session = tls_record.Session.create(impl.allocator, config, impl.tls_server_name orelse impl.host) catch {
                 beginStop(impl, "TLS setup failed");
                 return;
             };
@@ -4228,10 +4241,31 @@ fn copyMetadata(destination: *metadata.Metadata, source: *const metadata.Metadat
     for (source.items()) |entry| try destination.append(entry.key, entry.value);
 }
 
+/// A DNS host name: SNI carries no IP literals (RFC 6066) and no trailing dot.
+fn validateServerName(name: []const u8) !void {
+    if (name.len == 0 or name.len > 253) return error.InvalidServerName;
+    if (std.Io.net.IpAddress.parse(name, 0)) |_| return error.InvalidServerName else |_| {}
+    var labels = std.mem.splitScalar(u8, name, '.');
+    while (labels.next()) |label| {
+        if (label.len == 0 or label.len > 63) return error.InvalidServerName;
+        if (label[0] == '-' or label[label.len - 1] == '-') return error.InvalidServerName;
+        for (label) |char| {
+            if (!std.ascii.isAlphanumeric(char) and char != '-') return error.InvalidServerName;
+        }
+    }
+}
+
 fn parseTarget(target: []const u8) !struct { host: []const u8, port: u16 } {
     const separator = std.mem.lastIndexOfScalar(u8, target, ':') orelse return error.InvalidTarget;
-    const host = target[0..separator];
-    if (host.len == 0 or std.mem.indexOfScalar(u8, host, ':') != null) return error.InvalidTarget;
+    var host = target[0..separator];
+    if (host.len == 0) return error.InvalidTarget;
+    if (host[0] == '[') {
+        if (host.len < 3 or host[host.len - 1] != ']') return error.InvalidTarget;
+        host = host[1 .. host.len - 1];
+        _ = std.Io.net.IpAddress.parseIp6(host, 0) catch return error.InvalidTarget;
+    } else if (std.mem.indexOfAny(u8, host, ":[]%") != null) {
+        return error.InvalidTarget;
+    }
     const port = std.fmt.parseInt(u16, target[separator + 1 ..], 10) catch return error.InvalidTarget;
     if (port == 0) return error.InvalidTarget;
     return .{ .host = host, .port = port };
@@ -7137,7 +7171,23 @@ test "target parsing" {
     try std.testing.expectEqualStrings("127.0.0.1", target.host);
     try std.testing.expectEqual(@as(u16, 50051), target.port);
     try std.testing.expectError(error.InvalidTarget, parseTarget("localhost"));
-    try std.testing.expectError(error.InvalidTarget, parseTarget("[::1]:50051"));
+    const ipv6 = try parseTarget("[::1]:50051");
+    try std.testing.expectEqualStrings("::1", ipv6.host);
+    try std.testing.expectEqual(@as(u16, 50051), ipv6.port);
+    const full = try parseTarget("[2001:db8:1234:5678:90ab:cdef:1234:5678]:65535");
+    try std.testing.expectEqualStrings("2001:db8:1234:5678:90ab:cdef:1234:5678", full.host);
+    try std.testing.expectEqual(@as(u16, 65535), full.port);
+    const hostname = try parseTarget("localhost:80");
+    try std.testing.expectEqualStrings("localhost", hostname.host);
+    _ = try parseTarget("[::ffff:127.0.0.1]:80");
+    for ([_][]const u8{
+        "::1:50051",         "[::1]",          "[::1:50051",    "::1]:50051",
+        "[localhost]:80",    "[127.0.0.1]:80", "[]:80",         "[:::]:80",
+        "[fe80::1%eth0]:80", "[fe80::1%1]:80", "[::1]:0",       "[::1]:65536",
+        "[::1]:",            "[::1]:abc",      "[::1]extra:80",
+    }) |invalid| {
+        try std.testing.expectError(error.InvalidTarget, parseTarget(invalid));
+    }
 }
 
 test "outbound metadata rejects invalid application values before queuing" {
@@ -7615,6 +7665,90 @@ test "channel and server exchange gzip-compressed unary messages" {
     );
     defer limited.deinit();
     try std.testing.expectEqual(status.Code.resource_exhausted, limited.status.code);
+}
+
+test "IPv6 literals bypass DNS and carry unary and bidirectional messages" {
+    const server = @import("server.zig");
+    const service = @import("service.zig");
+    const Handler = struct {
+        fn unary(_: *@This(), allocator: std.mem.Allocator, _: *service.ServerContext, request: []const u8) !service.UnaryResponse {
+            return service.UnaryResponse.ok(allocator, request);
+        }
+
+        fn onStart(_: ?*anyopaque, _: stream.ServerStream, _: *service.ServerContext) !void {}
+
+        fn onMessage(_: ?*anyopaque, server_stream: stream.ServerStream, _: *service.ServerContext, payload: []const u8, _: Compression) !stream.ReceiveAction {
+            try server_stream.send(payload, .{});
+            return .continue_receiving;
+        }
+
+        fn onRemoteEnd(_: ?*anyopaque, server_stream: stream.ServerStream, _: *service.ServerContext) !void {
+            try server_stream.finish(.ok);
+        }
+    };
+    const Ipv6ClientState = struct {
+        messages: std.atomic.Value(usize) = .init(0),
+        done: std.atomic.Value(bool) = .init(false),
+        ok: std.atomic.Value(bool) = .init(false),
+
+        fn onMessage(context: ?*anyopaque, _: stream.ClientStream, payload: []const u8, _: Compression) stream.ReceiveAction {
+            const self: *@This() = @ptrCast(@alignCast(context.?));
+            if (std.mem.eql(u8, payload, "ipv6")) _ = self.messages.fetchAdd(1, .monotonic);
+            return .continue_receiving;
+        }
+
+        fn onTerminal(context: ?*anyopaque, _: stream.ClientStream, result: status.Status, _: *const metadata.Metadata) void {
+            const self: *@This() = @ptrCast(@alignCast(context.?));
+            self.ok.store(result.isOk(), .release);
+            self.done.store(true, .release);
+        }
+    };
+    for ([_][]const u8{ "::1", "::" }) |host| {
+        var handler: Handler = .{};
+        var test_server = try server.Server.init(std.testing.allocator, .{ .host = host, .reactor_count = 2 });
+        defer test_server.deinit();
+        try test_server.registerUnary("/test.Ipv6/Unary", service.UnaryHandler.bind(Handler, &handler, Handler.unary));
+        try test_server.registerStream("/test.Ipv6/Bidi", .{
+            .on_start = Handler.onStart,
+            .on_message = Handler.onMessage,
+            .on_remote_end = Handler.onRemoteEnd,
+        });
+        try test_server.start();
+        var buffer: [32]u8 = undefined;
+        const target = try std.fmt.bufPrint(&buffer, "[::1]:{d}", .{try test_server.port()});
+        var channel = try Channel.init(std.testing.allocator, target, .{});
+        defer channel.deinit();
+        try std.testing.expect(channel.impl.literal_address.? == .ip6);
+        try std.testing.expectEqualStrings("::1", channel.impl.host);
+        try std.testing.expectEqualStrings(target, channel.impl.authority);
+        var result = try channel.callUnary(std.testing.allocator, "/test.Ipv6/Unary", "ipv6", .{});
+        defer result.deinit();
+        try std.testing.expect(result.status.isOk());
+        try std.testing.expectEqualStrings("ipv6", result.payload);
+
+        var state: Ipv6ClientState = .{};
+        var client_stream = try channel.openStream("/test.Ipv6/Bidi", .{}, .{
+            .context = &state,
+            .on_message = Ipv6ClientState.onMessage,
+            .on_terminal = Ipv6ClientState.onTerminal,
+        });
+        defer client_stream.deinit();
+        try client_stream.send("ipv6", .{});
+        // Receive before half-close to verify independent full-duplex flow.
+        const deadline = nowNs() +| 5 * std.time.ns_per_s;
+        while (state.messages.load(.acquire) == 0) {
+            if (nowNs() >= deadline) return error.StreamTimeout;
+            try std.Io.sleep(std.testing.io, .fromMilliseconds(1), .awake);
+        }
+        try client_stream.send("ipv6", .{});
+        try client_stream.closeSend();
+        while (!state.done.load(.acquire)) {
+            if (nowNs() >= deadline) return error.StreamTimeout;
+            try std.Io.sleep(std.testing.io, .fromMilliseconds(1), .awake);
+        }
+        try std.testing.expect(state.ok.load(.acquire));
+        try std.testing.expectEqual(@as(usize, 2), state.messages.load(.acquire));
+    }
 }
 
 test "channel resolves an IPv4 hostname with c-ares" {
@@ -9555,6 +9689,85 @@ test "channel and server exchange a unary call over mutual TLS" {
     defer result.deinit();
     try std.testing.expect(result.status.isOk());
     try std.testing.expectEqualStrings("secure", result.payload);
+}
+
+test "IPv6 literal channel verifies the server certificate against TlsOptions.server_name" {
+    if (!build_options.tls) return error.SkipZigTest;
+    const server = @import("server.zig");
+    const service = @import("service.zig");
+    const certificate = @embedFile("testdata/localhost-cert.pem");
+    const private_key = @embedFile("testdata/localhost-key.pem");
+
+    const Handler = struct {
+        fn handle(
+            _: *@This(),
+            allocator: std.mem.Allocator,
+            _: *service.ServerContext,
+            request: []const u8,
+        ) !service.UnaryResponse {
+            return service.UnaryResponse.ok(allocator, request);
+        }
+    };
+
+    var handler = Handler{};
+    var test_server = try server.Server.init(std.testing.allocator, .{
+        .host = "::1",
+        .tls = .{
+            .certificate_chain_pem = certificate,
+            .private_key_pem = private_key,
+            .client_ca_certificates_pem = @embedFile("testdata/mtls/ca.pem"),
+        },
+    });
+    defer test_server.deinit();
+    try test_server.registerUnary(
+        "/test.Tls/Unary",
+        service.UnaryHandler.bind(Handler, &handler, Handler.handle),
+    );
+    try test_server.start();
+
+    var target_buffer: [32]u8 = undefined;
+    const target = try std.fmt.bufPrint(&target_buffer, "[::1]:{d}", .{try test_server.port()});
+    const identity: TlsIdentity = .{
+        .certificate_chain_pem = @embedFile("testdata/mtls/client.pem"),
+        .private_key_pem = @embedFile("testdata/mtls/client-key.pem"),
+    };
+
+    // The literal target needs no runtime: DNS is not involved.
+    var channel = try Channel.init(std.testing.allocator, target, .{ .tls = .{
+        .ca_certificates_pem = certificate,
+        .identity = identity,
+        .server_name = "localhost",
+    } });
+    defer channel.deinit();
+    try std.testing.expectEqualStrings("localhost", channel.impl.tls_server_name.?);
+    var result = try channel.callUnary(std.testing.allocator, "/test.Tls/Unary", "ipv6 tls", .{});
+    defer result.deinit();
+    try std.testing.expect(result.status.isOk());
+    try std.testing.expectEqualStrings("ipv6 tls", result.payload);
+
+    // The certificate names neither this host nor ::1.
+    try std.testing.expectError(error.ConnectionFailed, Channel.init(std.testing.allocator, target, .{ .tls = .{
+        .ca_certificates_pem = certificate,
+        .identity = identity,
+        .server_name = "backend.example.com",
+    } }));
+}
+
+test "TLS server name must be a DNS host name" {
+    for ([_][]const u8{ "localhost", "backend.cubyte.space", "a-b.example.com", "x" }) |valid| {
+        try validateServerName(valid);
+    }
+    for ([_][]const u8{
+        "",             "::1",          "127.0.0.1", "2a03:c23:b8cf::1702", "[::1]",
+        "example.com.", ".example.com", "a..b",      "-a.example.com",      "a-.example.com",
+        "a b",          "a_b.example",  "a\x00b",
+    }) |invalid| {
+        try std.testing.expectError(error.InvalidServerName, validateServerName(invalid));
+    }
+    if (!build_options.tls) return;
+    try std.testing.expectError(error.InvalidServerName, Channel.init(std.testing.allocator, "127.0.0.1:1", .{
+        .tls = .{ .ca_certificates_pem = "", .server_name = "127.0.0.1" },
+    }));
 }
 
 test "TLS channel replaces a server-idle connection for a later RPC" {

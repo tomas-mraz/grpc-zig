@@ -701,6 +701,7 @@ pub const Completion = struct {
                     .CONNREFUSED => error.ConnectionRefused,
                     .TIMEDOUT => error.TimedOut,
                     .HOSTUNREACH => error.HostUnreachable,
+                    .NETUNREACH => error.NetworkUnreachable,
                     else => |errno| posix.unexpectedErrno(errno),
                 },
             },
@@ -1089,6 +1090,7 @@ pub const ConnectError = error{
     Unexpected,
     ConnectionRefused,
     HostUnreachable,
+    NetworkUnreachable,
     TimedOut,
 };
 

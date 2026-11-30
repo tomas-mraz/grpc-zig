@@ -491,6 +491,17 @@ var channel = try grpc.Channel.init(allocator, "api.example.com:443", .{
 });
 ```
 
+An IP literal target, IPv4 or bracketed IPv6, connects without DNS. When the server
+certificate names a host rather than the address, set `server_name`: it is sent as SNI
+and verified against the certificate instead of the target host. It must be a DNS host
+name, not an IP address; otherwise `Channel.init` fails with `error.InvalidServerName`.
+
+```zig
+var channel = try grpc.Channel.init(allocator, "[2001:db8::10]:443", .{
+    .tls = .{ .ca_certificates_pem = ca_pem, .server_name = "api.example.com" },
+});
+```
+
 A server can require client certificates by setting `client_ca_certificates_pem`:
 
 ```zig

@@ -128,7 +128,7 @@ pub const Session = struct {
             if (name.len == 0 or name.len > 255 or std.mem.indexOfScalar(u8, name, 0) != null) return error.InvalidServerName;
             const z = try allocator.dupeSentinel(u8, name, 0);
             defer allocator.free(z);
-            if (std.Io.net.IpAddress.parseIp4(name, 0)) |_| {
+            if (std.Io.net.IpAddress.parse(name, 0)) |_| {
                 if (c.X509_VERIFY_PARAM_set1_ip_asc(c.SSL_get0_param(ssl), z.ptr) != 1) return error.InvalidServerName;
             } else |_| {
                 if (c.SSL_set1_host(ssl, z.ptr) != 1 or c.SSL_set_tlsext_host_name(ssl, z.ptr) != 1) return error.InvalidServerName;

@@ -39,9 +39,20 @@ if [[ "$sanitize_thread" == true || "$sanitize_c" == true ]]; then
     c_flags+=(-g)
 fi
 
+# CMake would otherwise archive with the host's ar, which writes no symbol index
+# for objects of foreign formats (e.g. ARM64 COFF), so the final link fails.
+tool_dir="$build_dir/zig-tools"
+mkdir -p "$tool_dir"
+for tool in ar ranlib; do
+    printf '#!/bin/sh\nexec "%s" %s "$@"\n' "$zig_exe" "$tool" >"$tool_dir/$tool"
+    chmod +x "$tool_dir/$tool"
+done
+
 common_options=(
     -S "$source_dir"
     -B "$build_dir"
+    "-DCMAKE_AR=$tool_dir/ar"
+    "-DCMAKE_RANLIB=$tool_dir/ranlib"
     -G Ninja
     "-DCMAKE_BUILD_TYPE=$build_type"
     "-DCMAKE_C_FLAGS=${c_flags[*]}"

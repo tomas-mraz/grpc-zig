@@ -167,9 +167,9 @@ pub fn build(b: *std.Build) void {
     grpc_lite.addIncludePath(nghttp2_dependency.path("lib/includes"));
     grpc_lite.addIncludePath(native.nghttp2_include);
     grpc_lite.addObjectFile(native.nghttp2_archive);
-    addCpuCycles(b, grpc_lite, cpucycles_dependency, target);
+    if (target.result.os.tag != .windows) addCpuCycles(b, grpc_lite, cpucycles_dependency, target);
     addCBindings(b, grpc_lite, "nghttp2_bindings", "#define _FORTIFY_SOURCE 0\n#include <nghttp2/nghttp2.h>\n", target);
-    addCBindings(b, grpc_lite, "cpucycles_bindings", "#include <cpucycles.h>\n#include <stdio.h>\n", target);
+    if (target.result.os.tag != .windows) addCBindings(b, grpc_lite, "cpucycles_bindings", "#include <cpucycles.h>\n#include <stdio.h>\n", target);
     if (mbedtls_dependency) |dependency| {
         grpc_lite.addIncludePath(dependency.path("include"));
         grpc_lite.addIncludePath(b.path("tools"));
@@ -292,6 +292,11 @@ pub fn build(b: *std.Build) void {
         }
     }
 
+    if (target.result.os.tag == .windows) {
+        // mbedTLS entropy (BCryptGenRandom) and Winsock.
+        grpc_lite.linkSystemLibrary("bcrypt", .{});
+        grpc_lite.linkSystemLibrary("ws2_32", .{});
+    }
     if (target.result.os.tag == .linux) {
         grpc_lite.linkSystemLibrary("pthread", .{});
         grpc_lite.linkSystemLibrary("dl", .{});

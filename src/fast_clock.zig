@@ -2,7 +2,13 @@ const std = @import("std");
 const builtin = @import("builtin");
 const options = @import("grpc_lite_options");
 
-const c = @import("cpucycles_bindings");
+// libcpucycles relies on POSIX signals; Windows uses the monotonic clock only.
+const c = if (builtin.os.tag == .windows) struct {
+    const cpucycles: ?*const fn () callconv(.c) c_longlong = null;
+    fn cpucycles_implementation() ?[*:0]const u8 {
+        return null;
+    }
+} else @import("cpucycles_bindings");
 
 const Backend = enum(u8) {
     uninitialized,
@@ -243,11 +249,13 @@ fn platformSourceIsStable(name: []const u8) bool {
 }
 
 fn fileHasToken(path: [*:0]const u8, token: []const u8) bool {
-    const file = c.fopen(path, "r") orelse return false;
-    defer _ = c.fclose(file);
-    var buffer: [64 * 1024]u8 = undefined;
-    const length = c.fread(&buffer, 1, buffer.len, file);
-    return hasToken(buffer[0..length], token);
+    if (builtin.os.tag == .windows) return false else {
+        const file = c.fopen(path, "r") orelse return false;
+        defer _ = c.fclose(file);
+        var buffer: [64 * 1024]u8 = undefined;
+        const length = c.fread(&buffer, 1, buffer.len, file);
+        return hasToken(buffer[0..length], token);
+    }
 }
 
 fn hasToken(input: []const u8, token: []const u8) bool {

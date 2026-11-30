@@ -116,6 +116,42 @@ pub const Loop = struct {
 
     /// Add a completion to the loop. The completion is not started until the loop is run (`run`) or
     /// an explicit submission request is made (`submit`).
+    /// Submits a completion cancelation request, see io_uring.Loop.cancel.
+    pub fn cancel(
+        self: *Loop,
+        c: *Completion,
+        c_cancel: *Completion,
+        comptime Userdata: type,
+        userdata: ?*Userdata,
+        comptime cb: *const fn (
+            ud: ?*Userdata,
+            l: *Loop,
+            c: *Completion,
+            r: CancelError!void,
+        ) CallbackAction,
+    ) void {
+        c_cancel.* = .{
+            .op = .{ .cancel = .{ .c = c } },
+            .userdata = userdata,
+            .callback = (struct {
+                fn callback(
+                    ud: ?*anyopaque,
+                    l_inner: *Loop,
+                    c_inner: *Completion,
+                    r: Result,
+                ) CallbackAction {
+                    return @call(.always_inline, cb, .{
+                        @as(?*Userdata, if (Userdata == void) null else @ptrCast(@alignCast(ud))),
+                        l_inner,
+                        c_inner,
+                        if (r.cancel) |_| {} else |err| err,
+                    });
+                }
+            }).callback,
+        };
+        self.add(c_cancel);
+    }
+
     pub fn add(self: *Loop, completion: *Completion) void {
         // If the completion is a cancel operation, we start it immediately as it will be put in the
         // cancellations queue.

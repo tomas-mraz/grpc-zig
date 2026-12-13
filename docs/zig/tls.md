@@ -34,25 +34,26 @@ Selecting a TLS backend enables TLS automatically unless `.tls = false` is expli
 
 ## 2. Client TLS configuration
 
-When creating a `Channel`, provide trusted PEM CA certificates explicitly (clients **never** load the operating system's default CA bundle; pair hostname targets with [Runtime](channels-and-unary.md#runtime-and-channel)):
+When creating a `Channel`, provide trusted PEM CA certificates explicitly (clients **never** load the operating system's default CA bundle):
 
 ```zig
-var channel = try grpc.Channel.init(allocator, "api.example.com:443", .{
-    .runtime = &runtime,
-    .tls = .{ .ca_certificates_pem = ca_pem },
+var channel = try grpc.Channel.init(allocator, "[2001:db8::10]:443", .{
+    .tls = .{ .ca_certificates_pem = ca_pem, .server_name = "api.example.com" },
 });
 defer channel.deinit();
 ```
+
+Targets are IP literals. Without `server_name`, the server certificate must name the target address (IP SAN) and no SNI is sent. With `server_name`, that host name is sent as SNI and verified against the certificate instead. It must be a DNS host name, not an IP address; otherwise `Channel.init` fails with `error.InvalidServerName`.
 
 ## 3. Mutual TLS (mTLS)
 
 In mTLS deployments, client and server verify each other's certificates. The client provides an unencrypted PEM private key matching its leaf certificate:
 
 ```zig
-var channel = try grpc.Channel.init(allocator, "api.example.com:443", .{
-    .runtime = &runtime,
+var channel = try grpc.Channel.init(allocator, "[2001:db8::10]:443", .{
     .tls = .{
         .ca_certificates_pem = ca_pem,
+        .server_name = "api.example.com",
         .identity = .{
             .certificate_chain_pem = client_cert_pem,
             .private_key_pem = client_key_pem,
@@ -82,10 +83,10 @@ var server = try grpc.Server.init(allocator, .{
 
 - **OpenSSL:** Resolved via `pkg-config` targeting OpenSSL 3.5+ (3.x) or 4.x. Set `PKG_CONFIG_PATH` and dynamic linker paths for non-standard prefixes. When linking `libgrpc_lite.a` outside Zig, link OpenSSL after the archive (`pkg-config --libs openssl`, or `pkg-config --static --libs openssl` for static builds) and build against the target runtime major version.
 - **mbedTLS:** Pinned source (`3.6.6`) fetched only when selected and compiled statically for the target with no system OpenSSL dependency. grpc-lite remains MIT-licensed; include notices for the selected TLS backend (Apache-2.0 for OpenSSL; optional Apache-2.0 for mbedTLS).
-- **Protocol & verification rules:** Requires TLS 1.2+ and ALPN `h2`. TLS 1.2 restricts ciphers to ECDHE AEAD suites; TLS 1.3 uses corresponding AES-GCM and ChaCha20-Poly1305 suites. Hostname targets verify hostnames and send SNI; IP literal targets verify against IP SANs without sending SNI. Default handshake timeout is 10 s.
+- **Protocol & verification rules:** Requires TLS 1.2+ and ALPN `h2`. TLS 1.2 restricts ciphers to ECDHE AEAD suites; TLS 1.3 uses corresponding AES-GCM and ChaCha20-Poly1305 suites. `server_name` is verified and sent as SNI; without it the target address is verified against IP SANs and no SNI is sent. Default handshake timeout is 10 s.
 
 ## Next steps
 
-- Review hostname resolution and `Runtime` lifetime in [Unary calls & Channel](channels-and-unary.md).
+- Review targets and reconnects in [Unary calls & Channel](channels-and-unary.md).
 - Inspect TLS interop coverage in [Compatibility & scope](../compatibility.md).
 - Understand ciphertext batching and write watermarks in [Resource limits](../operations/resource-limits.md).

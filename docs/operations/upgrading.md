@@ -51,7 +51,7 @@ Always import `grpc_lite` (never import `src/` via relative file paths). The roo
 2. **Align the toolchain:** Run `mise install` and `mise run bootstrap` in source checkouts (`mise.toml` and `build.zig.zon` currently pin **Zig 0.17.0**), targeting Linux x86_64 or ARM64. New source builds fall back to epoll automatically if `io_uring` is unavailable.
 3. **Zig projects:** Re-fetch `grpc_lite` URL/hash with `zig fetch`, rebuild from public imports (raw consumers keep `.protobuf = false`), and enable typed, profiling, or TLS modules explicitly as needed.
 4. **C++17 projects:** Recompile against the new installation prefix, regenerate `*.pb.*` with matching `protoc --cpp_out`, and regenerate `*.grpc.pb.*` with updated `protoc-gen-grpc_lite_cpp --grpc_lite_cpp_out`. Never link stale official `grpcpp` stubs.
-5. **No-Zig CMake builds:** Pair the **matching release version** of the source tarball and architecture-specific transpiled-C bundle, verify `.sha256`, and stage `nghttp2` / `c-ares` archives with SHA-256 hashes for air-gapped builds (cleartext only).
+5. **No-Zig CMake builds:** Pair the **matching release version** of the source tarball and architecture-specific transpiled-C bundle, verify `.sha256`, and stage the `nghttp2` archive with its SHA-256 hash for air-gapped builds (cleartext only).
 6. **Migrate behavior changes & test:** Apply any applicable migrations below and test under representative load and drain/teardown paths (maintainers must pass `mise run check` before pushing).
 
 ### Recent API changes & migrations

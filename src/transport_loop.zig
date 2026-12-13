@@ -2,11 +2,15 @@ const std = @import("std");
 const lib = @import("xev");
 
 // Keep the transport's selection independent of applications using grpc.xev.Dynamic.
-pub const api = lib.ScopedXev(&.{ .io_uring, .epoll }, @This());
+// Only Linux has a choice; with a single candidate (Windows: IOCP, Android: epoll, apps
+// may not use io_uring) this is libxev's static API and there is nothing to select.
+pub const api = lib.ScopedXev(lib.Backend.candidates(), @This());
+const dynamic = api.dynamic;
 var selected: std.atomic.Value(bool) = .init(false);
 var selection_mutex: std.Io.Mutex = .init;
 
 fn selectBackend() void {
+    if (comptime !dynamic) return;
     if (selected.load(.acquire)) return;
     const io = std.Io.Threaded.global_single_threaded.io();
     selection_mutex.lockUncancelable(io);
@@ -49,7 +53,13 @@ pub fn initTcp(address: std.Io.net.IpAddress) !api.TCP {
     return api.TCP.init(address);
 }
 
+/// The static API has the descriptor as a field, the dynamic one as a method.
+pub fn tcpFd(tcp: api.TCP) std.posix.fd_t {
+    return if (comptime dynamic) tcp.fd() else tcp.fd;
+}
+
 pub fn asyncFd(handle: *api.Async) *std.posix.fd_t {
+    if (comptime !dynamic) return &handle.fd;
     switch (api.backend) {
         inline else => |tag| return &@field(handle.backend, @tagName(tag)).fd,
     }
@@ -63,6 +73,7 @@ pub fn cancel(
     data: *T,
     comptime cb: fn (?*T, *api.Loop, *api.Completion, api.CancelError!void) api.CallbackAction,
 ) void {
+    if (comptime !dynamic) return loop.cancel(target, completion, T, data, cb);
     switch (api.backend) {
         inline else => |tag| {
             const native = comptime api.superset(tag).Api();
@@ -75,31 +86,6 @@ pub fn cancel(
                     return cb(ud, @fieldParentPtr("backend", lu), @fieldParentPtr("value", cu), r);
                 }
             }.done);
-        },
-    }
-}
-
-pub fn poll(
-    loop: *api.Loop,
-    completion: *api.Completion,
-    fd: std.posix.fd_t,
-    events: u16,
-    comptime T: type,
-    data: *T,
-    comptime cb: fn (?*T, api.PollError!void) api.CallbackAction,
-) void {
-    switch (api.backend) {
-        inline else => |tag| {
-            const native = comptime api.superset(tag).Api();
-            completion.ensureTag(tag);
-            const c = &@field(completion.value, @tagName(tag));
-            c.* = .{ .op = .{ .poll = .{ .fd = fd, .events = events } }, .userdata = data, .callback = struct {
-                fn ready(ud: ?*anyopaque, _: *native.Loop, _: *native.Completion, r: native.Result) api.CallbackAction {
-                    return cb(@ptrCast(@alignCast(ud)), if (r.poll) |_| {} else |err| err);
-                }
-            }.ready };
-            if (tag == .epoll) c.flags.dup = true;
-            @field(loop.backend, @tagName(tag)).add(c);
         },
     }
 }

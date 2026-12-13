@@ -55,19 +55,17 @@ cmake -S grpc-lite -B build \
 
 ### Offline CMake builds
 
-Transpiled-C bundles do not vendor `nghttp2` or `c-ares`. For air-gapped builds, stage both dependency tarballs locally with SHA-256 hashes and set `GRPC_LITE_NO_NETWORK=ON`:
+Transpiled-C bundles do not vendor `nghttp2`. For air-gapped builds, stage its tarball locally with a SHA-256 hash and set `GRPC_LITE_NO_NETWORK=ON`:
 
 ```bash
 cmake -S grpc-lite -B build \
   -DGRPC_LITE_TRANSPILED_C_DIR="$PWD/grpc-lite-transpiled-c-0.7.0-linux-x86_64" \
   -DGRPC_LITE_NO_NETWORK=ON \
   -DGRPC_LITE_NGHTTP2_URL="file://$PWD/deps/nghttp2.tar.gz" \
-  -DGRPC_LITE_NGHTTP2_URL_HASH=SHA256=... \
-  -DGRPC_LITE_CARES_URL="file://$PWD/deps/c-ares.tar.gz" \
-  -DGRPC_LITE_CARES_URL_HASH=SHA256=...
+  -DGRPC_LITE_NGHTTP2_URL_HASH=SHA256=...
 ```
 
-When `GRPC_LITE_NO_NETWORK` is off, `nghttp2` may use a nested source tree, and both dependencies default to pinned archives.
+When `GRPC_LITE_NO_NETWORK` is off, `nghttp2` may use a nested source tree and defaults to a pinned archive.
 
 ## 3. Abseil policy
 

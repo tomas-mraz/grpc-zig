@@ -52,9 +52,10 @@ mise run example-zio-typed
 - `libxev` owns socket and event-loop integration.
 - gRPC payloads remain raw protobuf wire bytes.
 - Generated protobuf sources live under `.zig-cache` and are not committed.
-- The native Zig transport supports raw unary and full-duplex streaming over cleartext or TLS IPv4 and IPv6, with loopback IP/DNS SAN verification tests.
+- The native Zig transport supports raw unary and full-duplex streaming over cleartext or TLS IPv4 and IPv6, with loopback IP SAN and `TlsOptions.server_name` verification tests.
 - The insecure Linux x86_64 and ARM64 transpiled-C release bundle supports cleartext transport only.
-- c-ares resolves client hostnames to IPv4 and IPv6 candidates on the libxev loop; Happy Eyeballs interleaves TCP attempts after resolution, retaining sequential fallback after TLS failure.
+- Clients take IPv4 or IPv6 literal targets only; there is no DNS resolver (c-ares was removed).
+- Windows (`*-windows-gnu`, mbedTLS, libxev IOCP) and Android (`-Dlibc=<NDK libc file>`, mbedTLS, libxev epoll) cross-compile from Linux but are not run or tested yet.
 
 Keep C types private to transport modules. Keep protobuf out of `src/root.zig` so the
 raw transport remains independently usable. The optional C++ compatibility layer must
@@ -91,9 +92,8 @@ authoritative: change it before implementing a feature with a different decision
 | Transpiled-C release bundles | Selected | Target-specific insecure Linux x86_64 and ARM64 packages; native CI packaging and no-Zig consumers |
 | Transpiled-C release bundle TLS | Out of scope | The insecure Linux x86_64 and ARM64 bundles remain cleartext-only until TLS is separately selected |
 | mTLS | Selected | Native Zig TLS only: optional client PEM identity and server-required client verification with explicit trusted CAs; no identity authorization or dynamic rotation |
-| DNS | Selected | c-ares on Linux io_uring or epoll; A/AAAA candidates, no RPC replay |
-| IPv6 | Selected | Literal-address and hostname clients; IPv6 listeners use IPV6_V6ONLY=1. Loopback TLS, C/C++, bundle and grpc-go interop tests; cross-interface validation remains environment-specific. Zone IDs and dual-family Server listeners remain out of scope |
-| Happy Eyeballs | Selected | After c-ares returns A/AAAA, interleave address families and stagger TCP attempts by 250 ms; accelerate on failure, cancel losing attempts, no RPC replay. Incremental DNS delivery and TLS handshake racing remain out of scope |
+| DNS | Removed | Targets are IP literals; c-ares was removed in this fork |
+| IPv6 | Selected | Literal-address clients; IPv6 listeners use IPV6_V6ONLY=1. Loopback TLS, C/C++, bundle and grpc-go interop tests; cross-interface validation remains environment-specific. Zone IDs and dual-family Server listeners remain out of scope |
 | Reflection and health services | Out of scope | Not part of the lite profile |
 | Interceptors and middleware | Out of scope | Keep the core API small |
 | Connection recovery and backoff | Selected | Channels reconnect without replaying RPCs |

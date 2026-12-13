@@ -70,7 +70,7 @@ if (result.raw.status.isOk()) {
 ```
 
 - `ServiceClient` borrows `&client`, returns a standard `TypedResult` (`response == null` when non-OK), and rejects streaming method names at compile time.
-- When targeting a hostname, initialize `grpc.Runtime.init()` **before** creating `zio` or transport threads, pass its pointer via `ChannelOptions.runtime`, and keep it alive until all clients are destroyed. IPv4 literals do not require a resolver `Runtime`.
+- Targets are IP literals; host names are not resolved, so no `grpc.Runtime` is needed.
 - Existing raw `Channel` callers can also use `Channel.callUnaryIo(allocator, io, ...)` or `Channel.initIo(allocator, io, ...)` directly without migrating the entire client handle.
 
 ## 2. Concurrent calls, cancellation, and offline reconnect

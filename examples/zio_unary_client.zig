@@ -1,7 +1,6 @@
 //! Run against examples/echo_server.zig on 127.0.0.1:50051.
 const std = @import("std");
 const zio = @import("zio");
-const grpc = @import("grpc_lite");
 const rpc = @import("grpc_lite_async");
 
 fn echo(client: *rpc.Client, allocator: std.mem.Allocator) !void {
@@ -15,13 +14,10 @@ fn echo(client: *rpc.Client, allocator: std.mem.Allocator) !void {
 }
 
 pub fn main(init: std.process.Init) !void {
-    // DNS initialization must precede creation of runtime/transport threads.
-    var transport_runtime = try grpc.Runtime.init();
-    defer transport_runtime.deinit();
     const runtime = try zio.Runtime.init(init.gpa, .{ .executors = .exact(1) });
     defer runtime.deinit();
     const io = runtime.io();
-    var client = try rpc.Client.init(init.gpa, io, "127.0.0.1:50051", .{ .runtime = &transport_runtime });
+    var client = try rpc.Client.init(init.gpa, io, "127.0.0.1:50051", .{});
     defer client.deinit();
 
     try echo(&client, init.gpa);

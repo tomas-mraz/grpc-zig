@@ -9,7 +9,7 @@ description: A lightweight, streaming-first gRPC runtime for Zig, C, and C++.
 
 Unlike full-stack gRPC runtimes, grpc-lite omits service config, xDS, interceptors, and implicit background schedulers to keep resource overhead predictable. Memory allocators, concurrency budgets, and retry policies stay under application control.
 
-The transport core is built on **nghttp2** (HTTP/2 framing, HPACK, stream state, and flow control), **libxev** (sockets and event loops), and **c-ares** (async DNS resolution and Happy Eyeballs). For server workloads, grpc-lite also includes `nanozlog`-backed async global logging, lock-free operational metrics, concurrency resource caps, a low-overhead hardware cycle clock (`fast_clock`), and optional `tcmalloc` / `gperftools` profiling and sampling so a single dependency covers core production runtime needs.
+The transport core is built on **nghttp2** (HTTP/2 framing, HPACK, stream state, and flow control) and **libxev** (sockets and event loops). For server workloads, grpc-lite also includes `nanozlog`-backed async global logging, lock-free operational metrics, concurrency resource caps, a low-overhead hardware cycle clock (`fast_clock`), and optional `tcmalloc` / `gperftools` profiling and sampling so a single dependency covers core production runtime needs.
 
 ## Core differences from full gRPC
 

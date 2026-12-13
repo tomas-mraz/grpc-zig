@@ -2458,21 +2458,21 @@ fn setupLoop(server: *Impl) StartupError!void {
             server.shutdown_async.deinit();
             server.shutdown_async_initialized = false;
         }
-        if (server.listener_initialized) closeFd(server.listener.fd());
+        if (server.listener_initialized) closeFd(transport.tcpFd(server.listener));
     }
 
     const address = @import("ip_address.zig").parse(server.host, server.configured_port) catch return error.InvalidAddress;
     if (server.host.len > server.local_host.len) return error.InvalidAddress;
     server.listener = transport.initTcp(address) catch return error.ListenerInitializationFailed;
     server.listener_initialized = true;
-    if (address == .ip6) socket_options.enableIpv6Only(server.listener.fd()) catch return error.ListenerInitializationFailed;
-    if (server.reuse_port) socket_options.enableReusePort(server.listener.fd()) catch return error.ListenerInitializationFailed;
+    if (address == .ip6) socket_options.enableIpv6Only(transport.tcpFd(server.listener)) catch return error.ListenerInitializationFailed;
+    if (server.reuse_port) socket_options.enableReusePort(transport.tcpFd(server.listener)) catch return error.ListenerInitializationFailed;
     server.listener.bind(address) catch return error.BindFailed;
     server.listener.listen(128) catch return error.ListenFailed;
 
     var local_address: std.posix.sockaddr.storage = undefined;
     var address_length: std.posix.socklen_t = @sizeOf(std.posix.sockaddr.storage);
-    if (std.posix.errno(std.posix.system.getsockname(server.listener.fd(), @ptrCast(&local_address), &address_length)) != .SUCCESS) return error.AddressQueryFailed;
+    if (std.posix.errno(std.posix.system.getsockname(transport.tcpFd(server.listener), @ptrCast(&local_address), &address_length)) != .SUCCESS) return error.AddressQueryFailed;
     @memcpy(server.local_host[0..server.host.len], server.host);
     server.local_host_len = server.host.len;
     server.local_port = std.mem.bigToNative(u16, switch (local_address.family) {
@@ -2508,31 +2508,31 @@ fn onConnection(server: ?*Impl, loop: *xev.Loop, _: *xev.Completion, result: xev
     };
     const server_ptr = impl;
     if (!isAccepting(server_ptr)) {
-        closeFd(tcp.fd());
+        closeFd(transport.tcpFd(tcp));
         closeListener(server_ptr);
         return .disarm;
     }
     if (!server_ptr.coordinator.tryClaimConnection()) {
         ReactorOperationalStats.count(&server_ptr.operational_stats.rejected_connections);
-        closeFd(tcp.fd());
+        closeFd(transport.tcpFd(tcp));
         return rearmListener(server_ptr);
     }
-    socket_options.enableTcpNoDelay(tcp.fd()) catch {
+    socket_options.enableTcpNoDelay(transport.tcpFd(tcp)) catch {
         server_ptr.coordinator.releaseConnection();
-        closeFd(tcp.fd());
+        closeFd(transport.tcpFd(tcp));
         return rearmListener(server_ptr);
     };
     if (comptime builtin.is_test) _ = server_ptr.accepted_connections.fetchAdd(1, .monotonic);
 
     const connection = server_ptr.localAllocator().create(Connection) catch {
         server_ptr.coordinator.releaseConnection();
-        closeFd(tcp.fd());
+        closeFd(transport.tcpFd(tcp));
         return rearmListener(server_ptr);
     };
     connection.* = .{ .server = server_ptr, .tcp = tcp };
     server_ptr.connections.append(server_ptr.localAllocator(), connection) catch {
         server_ptr.coordinator.releaseConnection();
-        closeFd(tcp.fd());
+        closeFd(transport.tcpFd(tcp));
         drainWriteRequestPool(connection);
         server_ptr.localAllocator().destroy(connection);
         return rearmListener(server_ptr);
@@ -6437,7 +6437,7 @@ test "IPv6 listeners bind ephemeral ports across reactors and enforce IPv6-only"
                 var enabled: c_int = 0;
                 var length: std.posix.socklen_t = @sizeOf(c_int);
                 try std.testing.expectEqual(std.posix.E.SUCCESS, std.posix.errno(std.posix.system.getsockopt(
-                    reactor.listener.fd(),
+                    transport.tcpFd(reactor.listener),
                     std.posix.IPPROTO.IPV6,
                     std.posix.IPV6.V6ONLY,
                     @ptrCast(&enabled),

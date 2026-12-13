@@ -15,8 +15,14 @@ sanitize_thread=${11}
 sanitize_c=${12}
 enable_gperftools=${13}
 enable_tcmalloc=${14}
+# Optional Zig libc paths file for targets whose libc Zig does not ship (Android).
+libc_file=${15:-}
 
 c_flags=(-fvisibility=hidden)
+# The archives may end up in a shared library (Android builds the app as one).
+if [[ "$target_triple" != *windows* ]]; then
+    c_flags+=(-fPIC)
+fi
 
 if [[ "$sanitize_thread" == true && "$sanitize_c" == true ]]; then
     printf 'ThreadSanitizer and UndefinedBehaviorSanitizer are mutually exclusive\n' >&2
@@ -39,9 +45,30 @@ if [[ "$sanitize_thread" == true || "$sanitize_c" == true ]]; then
     c_flags+=(-g)
 fi
 
+# CMake would otherwise archive with the host's ar, which writes no symbol index
+# for objects of foreign formats (e.g. ARM64 COFF), so the final link fails.
+tool_dir="$build_dir/zig-tools"
+mkdir -p "$tool_dir"
+for tool in ar ranlib; do
+    printf '#!/bin/sh\nexec "%s" %s "$@"\n' "$zig_exe" "$tool" >"$tool_dir/$tool"
+    chmod +x "$tool_dir/$tool"
+done
+
+libc_options=()
+if [[ -n "$libc_file" ]]; then
+    # zig cc reads the libc paths from ZIG_LIBC. It cannot link executables
+    # against such a libc, so CMake checks compile static libraries instead.
+    ZIG_LIBC=$(realpath "$libc_file")
+    export ZIG_LIBC
+    libc_options+=(-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY)
+fi
+
 common_options=(
+    "${libc_options[@]}"
     -S "$source_dir"
     -B "$build_dir"
+    "-DCMAKE_AR=$tool_dir/ar"
+    "-DCMAKE_RANLIB=$tool_dir/ranlib"
     -G Ninja
     "-DCMAKE_BUILD_TYPE=$build_type"
     "-DCMAKE_C_FLAGS=${c_flags[*]}"
@@ -59,17 +86,6 @@ case "$library" in
             -DENABLE_DOC=OFF \
             -DBUILD_TESTING=OFF \
             -DBUILD_STATIC_LIBS=ON
-        ;;
-    cares)
-        CC="$cc" CXX="$cxx" cmake "${common_options[@]}" \
-            -DCMAKE_INSTALL_LIBDIR=lib \
-            -DCARES_STATIC=ON \
-            -DCARES_SHARED=OFF \
-            -DCARES_INSTALL=OFF \
-            -DCARES_BUILD_TESTS=OFF \
-            -DCARES_BUILD_CONTAINER_TESTS=OFF \
-            -DCARES_BUILD_TOOLS=OFF \
-            -DCARES_THREADS=ON
         ;;
     mbedtls)
         source_copy="$build_dir/source"

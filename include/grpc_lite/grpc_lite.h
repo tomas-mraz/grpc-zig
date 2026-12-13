@@ -33,6 +33,7 @@ typedef uint64_t grpc_lite_feature_bits;
 #define GRPC_LITE_FEATURE_RAW_UNARY (UINT64_C(1) << 0)
 #define GRPC_LITE_FEATURE_STREAMING (UINT64_C(1) << 1)
 #define GRPC_LITE_FEATURE_GZIP (UINT64_C(1) << 2)
+/* Never reported: targets are IP literals, host names are not resolved. */
 #define GRPC_LITE_FEATURE_DNS (UINT64_C(1) << 3)
 /* Reserved for source compatibility; the C API currently exposes insecure transport. */
 #define GRPC_LITE_FEATURE_TLS (UINT64_C(1) << 4)
@@ -219,7 +220,7 @@ grpc_lite_error grpc_lite_channel_get_stream_admission_stats(
  * queues and may remain nonzero after wait. Socket writes charge owned buffers
  * until completion/discard. High waters are Channel-lifetime aggregate peaks.
  * terminal_* are disjoint final-status buckets for accepted RPCs. Reconnect
- * attempts count later TCP submissions (not DNS/backoff); successes activate them.
+ * attempts count later TCP submissions (not backoff); successes activate them.
  * GOAWAY/recovery triggers may overlap and do not imply replay or all dial errors.
  */
 typedef struct grpc_lite_channel_operational_stats {
@@ -299,7 +300,7 @@ typedef struct grpc_lite_server_operational_stats {
 grpc_lite_error grpc_lite_server_get_operational_stats(
     const grpc_lite_server *server, grpc_lite_server_operational_stats *out_stats);
 
-/* Creates a connected insecure channel. Hostnames require a Runtime. */
+/* Creates a connected insecure channel. The target is an IP literal; host names are not resolved. */
 grpc_lite_error grpc_lite_channel_create(
     grpc_lite_runtime *runtime,
     grpc_lite_bytes_view target,
@@ -308,7 +309,7 @@ grpc_lite_error grpc_lite_channel_create(
  * Creates an insecure channel that reconnects after connection loss.
  * NULL options select GRPC_LITE_CHANNEL_OPTIONS_INIT defaults. With
  * allow_initial_offline set, creation may succeed before the first connection.
- * Hostnames require a Runtime. The target and options are borrowed for this call.
+ * The target is an IP literal; host names are not resolved. The target and options are borrowed for this call.
  */
 grpc_lite_error grpc_lite_channel_create_managed(
     grpc_lite_runtime *runtime,

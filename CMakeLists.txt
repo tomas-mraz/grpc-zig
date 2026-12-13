@@ -21,8 +21,6 @@ set(GRPC_LITE_TRANSPILED_C_DIR "" CACHE PATH
   "Root of an extracted matching grpc-lite transpiled C bundle")
 set(GRPC_LITE_NGHTTP2_URL "" CACHE STRING "Optional nghttp2 source tarball URL")
 set(GRPC_LITE_NGHTTP2_URL_HASH "" CACHE STRING "Optional nghttp2 tarball hash (ALGO=value)")
-set(GRPC_LITE_CARES_URL "" CACHE STRING "Optional c-ares source tarball URL")
-set(GRPC_LITE_CARES_URL_HASH "" CACHE STRING "Optional c-ares tarball hash (ALGO=value)")
 
 if(GRPC_LITE_ENABLE_TLS)
   message(FATAL_ERROR
@@ -101,12 +99,6 @@ if(GRPC_LITE_NO_NETWORK)
       NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nghttp2/CMakeLists.txt")
     _grpc_lite_require_local_archive("nghttp2" "" "")
   endif()
-  if(GRPC_LITE_CARES_URL)
-    _grpc_lite_require_local_archive(
-      "c-ares" "${GRPC_LITE_CARES_URL}" "${GRPC_LITE_CARES_URL_HASH}")
-  elseif(NOT TARGET c-ares::cares)
-    _grpc_lite_require_local_archive("c-ares" "" "")
-  endif()
 endif()
 
 find_package(Threads REQUIRED)
@@ -146,24 +138,6 @@ if(NOT TARGET nghttp2)
   endif()
 endif()
 
-if(NOT TARGET c-ares::cares)
-  set(CARES_STATIC ON CACHE BOOL "" FORCE)
-  set(CARES_SHARED OFF CACHE BOOL "" FORCE)
-  set(CARES_INSTALL OFF CACHE BOOL "" FORCE)
-  set(CARES_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-  set(CARES_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
-  if(GRPC_LITE_CARES_URL)
-    _grpc_lite_declare_archive(
-      grpc_lite_cares "${GRPC_LITE_CARES_URL}" "${GRPC_LITE_CARES_URL_HASH}")
-  else()
-    _grpc_lite_declare_archive(
-      grpc_lite_cares
-      "https://codeload.github.com/c-ares/c-ares/tar.gz/refs/tags/v1.34.8"
-      "SHA256=ddf8be8b179ef6ff656e7413da93cf0f3038c627aca29ce9aae30f66e5b32bc1")
-  endif()
-  FetchContent_MakeAvailable(grpc_lite_cares)
-endif()
-
 add_library(grpc_lite_c STATIC "${_grpc_lite_runtime_source}" src/cpucycles_compat.c)
 target_compile_features(grpc_lite_c PRIVATE c_std_11)
 set_target_properties(grpc_lite_c PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED TRUE)
@@ -172,7 +146,7 @@ target_include_directories(grpc_lite_c
   PRIVATE "${_grpc_lite_transpiled_dir}/include")
 target_link_libraries(grpc_lite_c
   PUBLIC Threads::Threads ${CMAKE_DL_LIBS} m rt
-  PRIVATE nghttp2 c-ares::cares)
+  PRIVATE nghttp2)
 add_library(grpc_lite::c ALIAS grpc_lite_c)
 add_library(grpc_lite::c_static ALIAS grpc_lite_c)
 

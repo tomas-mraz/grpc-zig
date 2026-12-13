@@ -10,7 +10,7 @@ grpc-lite layers two C++17 interfaces over the C ABI: most applications use the 
 | Layer | Headers | Best for |
 | --- | --- | --- |
 | **Synchronous `grpcpp` facade** | `<grpcpp/grpcpp.h>` + generated `*.grpc.pb.h` | Porting existing synchronous `grpc::*` code and writing blocking unary/streaming RPCs |
-| **Low-level RAII C++ API** | `<grpc_lite/grpc_lite.hpp>` | Non-blocking event callbacks, hostname `Runtime` management, and operational/admission metrics |
+| **Low-level RAII C++ API** | `<grpc_lite/grpc_lite.hpp>` | Non-blocking event callbacks and operational/admission metrics |
 
 ## 1. Synchronous `grpcpp` facade (unary and streaming)
 
@@ -44,7 +44,7 @@ if (!status.ok()) {
 
 > **Compatibility boundary:** This facade offers **source compatibility** for a curated synchronous subset only—**not** binary ABI compatibility, and excluding `CompletionQueue`, callback/reactor APIs, generic services, interceptors, and `grpc-core` internals.
 
-Two behavioral details to note: `grpc::CreateChannel` accepts IPv4 and bracketed IPv6 literals; when hostname resolution requires explicit `Runtime` lifetime, use `grpc_lite::Runtime` with `grpc_lite::Channel::CreateManaged`. Stream admission rejections (`GRPC_LITE_ERROR_WOULD_BLOCK`) map to `RESOURCE_EXHAUSTED` in the facade.
+Two behavioral details to note: `grpc::CreateChannel` accepts IPv4 and bracketed IPv6 literals only (host names are not resolved and calls fail with `INVALID_ARGUMENT`). Stream admission rejections (`GRPC_LITE_ERROR_WOULD_BLOCK`) map to `RESOURCE_EXHAUSTED` in the facade.
 
 ## 2. Synchronous servers and executor ownership
 
@@ -83,7 +83,7 @@ cmake --build build-bounded --target grpc_lite_bounded_executor
 ctest --test-dir build-bounded --output-on-failure
 ```
 
-Select `linux-x86_64` or `linux-arm64` to match the host. Bundles support **cleartext only**, and offline builds require staging `nghttp2` and `c-ares` archives separately (see [Offline CMake builds](codegen-and-build.md#offline-cmake-builds)). **Production note:** transport drain timeouts do not join application worker threads; ensure downstream tasks finish within bounded time or cancellation and release all retained `ServerCall` handles before `Server` teardown.
+Select `linux-x86_64` or `linux-arm64` to match the host. Bundles support **cleartext only**, and offline builds require staging the `nghttp2` archive separately (see [Offline CMake builds](codegen-and-build.md#offline-cmake-builds)). **Production note:** transport drain timeouts do not join application worker threads; ensure downstream tasks finish within bounded time or cancellation and release all retained `ServerCall` handles before `Server` teardown.
 
 ## Next steps
 

@@ -37,7 +37,7 @@ Summary of option combinations:
 
 ### Sharing `tcmalloc` and reading heap properties
 
-With `.tcmalloc = true`, C dependencies such as `nghttp2` and `c-ares` use `tcmalloc` automatically. Pass `perf.allocator` (backed by `std.heap.c_allocator`) to Zig runtime APIs so Zig and C allocations share one heap pool and report unified metrics:
+With `.tcmalloc = true`, C dependencies such as `nghttp2` use `tcmalloc` automatically. Pass `perf.allocator` (backed by `std.heap.c_allocator`) to Zig runtime APIs so Zig and C allocations share one heap pool and report unified metrics:
 
 ```zig
 const std = @import("std");
@@ -102,7 +102,7 @@ perf.activateGuardedSampling();
 
 ## 3. Built-in low-overhead hardware clock (`fast_clock`)
 
-- **Automatic warmup and hot-path usage:** Both `Server` and `Channel` automatically run a 10 ms initial frequency calibration sample at startup with zero user configuration. Internally, grpc-lite uses `fast_clock` for high-frequency RPC deadline checks, connection idle/preface timers, and Happy Eyeballs connection racing to avoid hot-path syscalls.
+- **Automatic warmup and hot-path usage:** Both `Server` and `Channel` automatically run a 10 ms initial frequency calibration sample at startup with zero user configuration. Internally, grpc-lite uses `fast_clock` for high-frequency RPC deadline checks and connection idle/preface timers to avoid hot-path syscalls.
 - **Strict hardware verification:** Powered by `libcpucycles`, `fast_clock` accepts only verified invariant cycle implementations (`amd64-tsc`, `amd64-tscasm`, `x86-tsc`, `x86-tscasm`, and `arm64-vct`): x86 / x86_64 hosts must expose both `constant_tsc` and `nonstop_tsc` in `/proc/cpuinfo` plus `tsc` in `/sys/devices/system/clocksource/clocksource0/available_clocksource`, while ARM64 hosts must expose `arch_sys_counter`.
 - **Periodic calibration and automatic fallback:** Every 100 ms `fast_clock` re-calibrates against the OS monotonic clock with a 2 ms drift tolerance, and critical deadline checks perform an extra validation pass against monotonic time. Unsupported implementations, unstable clocksources, invalid frequencies, counter regressions, conversion overflow, runtime drift, or ThreadSanitizer builds fall back cleanly to the kernel monotonic clock.
 

@@ -17,7 +17,7 @@ wire bytes, explicit allocators, deterministic teardown, and bounded backpressur
 | Transport | Runtime | Integration |
 | --- | --- | --- |
 | Unary and full-duplex streaming | Persistent multiplexed channels | Raw Zig and stable C APIs |
-| Cleartext HTTP/2 and optional native Zig TLS | A/AAAA DNS through c-ares | Typed zig-protobuf adapters |
+| Cleartext HTTP/2 and optional native Zig TLS | IP literal targets, no DNS resolver | Typed zig-protobuf adapters |
 | Deadlines and cancellation | GOAWAY replacement and reconnect | Focused grpcpp-shaped C++ facade |
 | ASCII and binary metadata | Graceful server drain | CMake builds from release-generated C without Zig |
 | Per-message identity or gzip | Multi-reactor Linux servers | Generated C++ service glue |
@@ -82,7 +82,7 @@ The generated-only asset supports insecure Linux x86_64 and ARM64 and contains n
 dependencies. TLS is out of scope for this transpiled-C release bundle until separately
 selected; the CMake source build rejects `GRPC_LITE_ENABLE_TLS=ON`. This bundle decision
 does not affect optional TLS in the native Zig build. A fully offline configure must also
-provide hashed local `file://` archives for nghttp2 and c-ares and set
+provide a hashed local `file://` archive for nghttp2 and set
 `GRPC_LITE_NO_NETWORK=ON`. `sha256sum --check` detects corruption, but a checksum hosted
 beside an asset is not by itself publisher authentication.
 
@@ -109,20 +109,16 @@ official grpc-go peers and public HTTP/2 framing suites on x86_64 and arm64.
 | Official Protobuf C++ runtime | Optional external typed-code dependency |
 | General Abseil compatibility | Out of scope |
 | Native Zig mTLS client identities and required server-side client verification | Optional |
-| Native Zig IPv6 literal-address and hostname transport | Supported; loopback TLS and C/C++ transport tests |
-| Happy Eyeballs | Interleaved TCP attempts after A/AAAA resolution, staggered by 250 ms |
+| Native Zig IPv4 and IPv6 literal-address transport | Supported; loopback TLS and C/C++ transport tests |
+| Host name targets (DNS), Happy Eyeballs | Removed in this fork |
 | IPv6 zone IDs, dual-family Server listeners | Out of scope |
 | Retries, reflection, xDS | Out of scope |
 
 For IPv6, use a bracketed Channel target such as `[::1]:50051` and an unbracketed
 Server `host` such as `::1` or `::`. IPv6 listeners explicitly use `IPV6_V6ONLY=1`.
-DNS supports A/AAAA records. Once c-ares returns, Happy Eyeballs alternates address
-families (starting with the resolver's preferred family), preserving order within
-each family. TCP attempts start 250 ms apart, or sooner after a failure. The first
-successful TCP connection wins; losing attempts are cancelled and drained before
-TLS or RPC traffic begins. TLS failures retain sequential fallback to the other
-candidates, without replaying RPCs. Incremental DNS delivery and concurrent TLS
-handshakes are not implemented. Automated IPv6 loopback coverage includes
+Host names are not resolved: any other target fails with `error.InvalidTarget`. When the
+server certificate names a host rather than the address, set `TlsOptions.server_name`.
+Automated IPv6 loopback coverage includes
 native TLS IP/DNS SAN verification and rejection, C/C++ consumers, cleartext bundle
 consumers, and bidirectional grpc-go interop (unary, streaming, large messages and
 cancellation). Bundle consumer CI runs on native Linux x86_64 and ARM64; a local

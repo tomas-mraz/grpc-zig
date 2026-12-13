@@ -104,7 +104,7 @@ Sampling runs in O(1); runtime counters copy under one stats lock while each adm
 | `socket_write_bytes` | Held socket write buffers until completely sent or dropped, including in-flight writes (ciphertext when TLS is enabled); does not confirm peer receipt. |
 | `socket_write_bytes_high_water` | Peak held socket write bytes over the `Channel` lifetime. |
 | `terminal_ok`, `terminal_cancelled`, `terminal_deadline_exceeded`, `terminal_other` | Mutually exclusive terminal classification per accepted unary or streaming RPC (counted even when callbacks are suppressed). `terminal_other` covers unavailable, resource exhaustion, and application errors. |
-| `reconnect_attempts` | TCP connect submissions after the initial attempt (including extra Happy Eyeballs candidates); excludes DNS-only failures and backoff timers. |
+| `reconnect_attempts` | TCP connect submissions after the initial attempt; excludes backoff timers. |
 | `reconnect_successes` | Subsequent TCP attempts that activated a usable transport. |
 | `reconnect_goaway` | Graceful drain entries triggered by `GOAWAY`. |
 | `reconnect_transport_failure` | Transport failures triggering recovery when reconnect is enabled (may overlap `reconnect_goaway`). |
@@ -205,7 +205,7 @@ if (grpc.log.getRuntimeLevel() == .debug) {
 | --- | --- |
 | Rejected requests | Compare `unary_admission.rejected_calls` / `stream_admission.rejected_streams` against retained counts and bytes to spot leaked terminal stream handles first; on the server inspect `rejected_connections`, `pre_ack_rejected_streams`, and executor rejections to isolate the bottleneck tier. |
 | Slow consumer / frequent `WouldBlock` | Correlate `stream_inbound_bytes`, `stream_outbound_bytes`, server `streaming_outbound_reserved_bytes`, live socket bytes, pause/writable events, and latency. Resume reads or pace producers; enlarge queues only when consumption fits within deadlines. |
-| Reconnect or deadline spikes | Inspect `active_connections`, `pending_unary_calls`, `reconnect_*`, `terminal_*`, and DNS/lifecycle logs. Check peer health and end-to-end deadline budgets without assuming automatic retries or replays. |
+| Reconnect or deadline spikes | Inspect `active_connections`, `pending_unary_calls`, `reconnect_*`, `terminal_*`, and lifecycle logs. Check peer health and end-to-end deadline budgets without assuming automatic retries or replays. |
 | Elevated server connection slots | Track `admitted_connections`, `active_rpcs`, and `close_*` deltas (distinguishing idle/preface timeouts from graceful drains), and check for un-released `ServerCall` handles. |
 | RSS grows while active load drops | Inspect retained admission budgets, queued/socket bytes, executor backlog, FDs, threads, and post-idle RSS. Destroy terminal client handles and confirm live counters drop to zero; if counters return to zero while RSS stays elevated, capture heap and live-object profiles. |
 

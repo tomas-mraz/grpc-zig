@@ -47,7 +47,7 @@ tar -xzf third_party/grpc-lite-source.tar.gz --strip-components=1 -C third_party
 tar -xzf "third_party/${BUNDLE}.tar.gz" -C third_party
 ```
 
-CMake fetches and builds pinned `nghttp2` and `c-ares` sources during configure (see [Offline CMake builds](codegen-and-build.md#offline-cmake-builds) for air-gapped environments).
+CMake fetches and builds pinned `nghttp2` sources during configure (see [Offline CMake builds](codegen-and-build.md#offline-cmake-builds) for air-gapped environments).
 
 ### Option B: Installed prefix
 

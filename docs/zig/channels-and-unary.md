@@ -1,6 +1,6 @@
 ---
 title: Unary calls & Channel
-description: Connect to a server with Channel, invoke blocking or async unary calls, and configure DNS resolution, deadlines, cancellation, and reconnects.
+description: Connect to a server with Channel, invoke blocking or async unary calls, and configure deadlines, cancellation, and reconnects.
 ---
 
 # Unary calls & Channel
@@ -91,22 +91,16 @@ try channel.callUnaryAsync(
 
 ## Runtime and Channel
 
-When targeting a hostname (such as `api.example.com:50051`), clients resolve DNS asynchronously on the event loop using **c-ares** and connect using Happy Eyeballs across IPv4 and IPv6 candidates. Initialize `Runtime` **before** creating any other threads and keep it alive longer than every `Channel` that references it:
+Targets are IPv4 or bracketed IPv6 literals (such as `[::1]:50051`). Host names are not resolved and fail with `error.InvalidTarget`; resolve them in the application, and pass the host name as `TlsOptions.server_name` when the server certificate names it (see [TLS](tls.md)).
 
 ```zig
-const grpc = @import("grpc_lite");
-
-var runtime = try grpc.Runtime.init();
-defer runtime.deinit();
-
-var channel = try grpc.Channel.init(allocator, "api.example.com:50051", .{
-    .runtime = &runtime,
+var channel = try grpc.Channel.init(allocator, "[2001:db8::10]:50051", .{
     .reconnect = .{ .allow_initial_offline = true },
 });
 defer channel.deinit();
 ```
 
-IPv4 and bracketed IPv6 literals (such as `[::1]:50051`) do not require a `Runtime`.
+`Runtime` and `ChannelOptions.runtime` remain for source compatibility only; the option is ignored.
 
 ### Reconnect backoff and concurrent teardown
 

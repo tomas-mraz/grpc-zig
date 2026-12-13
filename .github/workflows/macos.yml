@@ -1,0 +1,57 @@
+name: macOS
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: kqueue (arm64, ${{ matrix.optimize }})
+    strategy:
+      fail-fast: false
+      matrix:
+        optimize: [Debug, ReleaseSafe]
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install mise tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.7.14
+          install_args: zig cmake ninja
+
+      # GNU timeout for tests/run_streaming_lifecycle.sh.
+      - name: Install coreutils
+        run: brew install coreutils
+
+      - name: Test the vendored libxev
+        timeout-minutes: 10
+        run: |
+          printf 'pub const io_uring: bool = false;\n' > "$RUNNER_TEMP/xev_options.zig"
+          zig test -lc -O${{ matrix.optimize }} --dep xev_options \
+            -Mroot=vendor/libxev/src/main.zig -Mxev_options="$RUNNER_TEMP/xev_options.zig"
+
+      # Zig prints failures only at the end, so a hang has to end before the time
+      # limit of the job, otherwise the log would be empty.
+      - name: Test with mbedTLS
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: |
+          gtimeout --kill-after=30s 12m \
+            zig build test -Dtls=true -Dtls-backend=mbedtls \
+            -Doptimize=${{ matrix.optimize }} --summary all --test-timeout 60s

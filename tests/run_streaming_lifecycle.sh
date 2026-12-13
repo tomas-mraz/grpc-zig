@@ -8,8 +8,12 @@ fi
 executable=$1
 # PATH's timeout may be zigcli, which does not enforce this watchdog contract.
 watchdog=/usr/bin/timeout
+# Ubuntu has uutils there, its GNU version is called gnutimeout.
+if [[ -x /usr/bin/gnutimeout ]]; then watchdog=/usr/bin/gnutimeout; fi
+# macOS has none, Homebrew's coreutils installs it with the prefix g.
+if [[ "$(uname -s)" == Darwin ]]; then watchdog=$(command -v gtimeout || true); fi
 if [[ ! -x "$watchdog" ]] || ! "$watchdog" --version | grep -Fq 'GNU coreutils'; then
-    echo 'GNU /usr/bin/timeout is required' >&2
+    echo 'GNU timeout is required (/usr/bin/timeout or gnutimeout, on macOS gtimeout from coreutils)' >&2
     exit 2
 fi
 

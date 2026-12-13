@@ -427,11 +427,7 @@ pub fn Closeable(comptime xev: type, comptime T: type, comptime options: Options
                 .iocp,
                 => {},
 
-                .epoll => c.flags.threadpool = options.threadpool,
-
-                .kqueue => {
-                    c.flags.threadpool = true;
-                },
+                .epoll, .kqueue => c.flags.threadpool = options.threadpool,
             }
 
             loop.add(c);

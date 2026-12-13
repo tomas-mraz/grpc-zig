@@ -812,7 +812,7 @@ fn TCPTests(comptime xev: type, comptime Impl: type) type {
 
             const send_buf = blk: {
                 var repeated: [1_000_000]u8 = undefined;
-                for (0..100_000) |i| @memcpy(repeated[i * 10 ..][0..10], &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 0 });
+                for (0..100_000) |i| @memcpy(repeated[i * 10 ..][0..10], &[_]u8{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 0 });
                 break :blk repeated;
             };
             var sent_unqueued: usize = 0;
@@ -877,7 +877,7 @@ fn TCPTests(comptime xev: type, comptime Impl: type) type {
                 loop: *xev.Loop,
                 conn: Impl,
                 completion: xev.Completion = .{},
-                buf: [send_buf.len]u8 = undefined,
+                buf: [1_000_000]u8 = undefined,
                 bytes_read: usize = 0,
 
                 pub fn read(receiver: *@This()) void {
@@ -901,7 +901,7 @@ fn TCPTests(comptime xev: type, comptime Impl: type) type {
                     const n_bytes = r catch unreachable;
 
                     receiver.bytes_read += n_bytes;
-                    if (receiver.bytes_read < send_buf.len) {
+                    if (receiver.bytes_read < receiver.buf.len) {
                         receiver.read();
                     }
 

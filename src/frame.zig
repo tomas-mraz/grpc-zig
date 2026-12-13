@@ -42,18 +42,36 @@ pub fn encodeWithCompression(
     payload: []const u8,
     compression: Compression,
 ) ![]u8 {
-    if (compression == .identity) return encodePayload(allocator, payload, false);
+    return switch (compression) {
+        .identity => encodePayload(allocator, payload, false),
+        .gzip => encodeGzip(allocator, payload),
+    };
+}
 
+/// State of a new gzip compressor without its buffers. Compress.init returns 230 kB
+/// by value and the copies do not fit on the stack of the caller's thread, which has
+/// only 512 kB by default on macOS.
+const initial_compressor: std.compress.flate.Compress = blk: {
+    var output_buffer: [64]u8 = undefined;
+    var output: std.Io.Writer = .fixed(&output_buffer);
+    var history: [std.compress.flate.max_window_len]u8 = undefined;
+    var compressor = std.compress.flate.Compress.init(&output, &history, .gzip, .default) catch unreachable;
+    compressor.writer.buffer = &.{};
+    compressor.bit_writer.output = undefined;
+    break :blk compressor;
+};
+
+fn encodeGzip(allocator: std.mem.Allocator, payload: []const u8) ![]u8 {
     var output = try std.Io.Writer.Allocating.initCapacity(allocator, 64);
     defer output.deinit();
     const history = try allocator.alloc(u8, std.compress.flate.max_window_len);
     defer allocator.free(history);
-    var compressor = std.compress.flate.Compress.init(
-        &output.writer,
-        history,
-        .gzip,
-        .default,
-    ) catch return error.OutOfMemory;
+    const compressor = try allocator.create(std.compress.flate.Compress);
+    defer allocator.destroy(compressor);
+    compressor.* = initial_compressor;
+    compressor.writer.buffer = history;
+    compressor.bit_writer.output = &output.writer;
+    output.writer.writeAll(std.compress.flate.Container.gzip.header()) catch return error.OutOfMemory;
     compressor.writer.writeAll(payload) catch return error.OutOfMemory;
     compressor.finish() catch return error.OutOfMemory;
     return encodePayload(allocator, output.written(), true);

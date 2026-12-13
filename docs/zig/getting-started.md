@@ -178,7 +178,7 @@ zig build
 zig build run
 ```
 
-Expected output: `Echo: hello`. Across separate processes, pass the server's target address to the client; when connecting to a hostname rather than an IP literal, initialize and supply a `Runtime` (see [Unary calls & Channel](channels-and-unary.md#runtime-and-channel)).
+Expected output: `Echo: hello`. Across separate processes, pass the server's IP address to the client; host names are not resolved (see [Unary calls & Channel](channels-and-unary.md#runtime-and-channel)).
 
 ## 5. Three conventions to keep in mind
 
@@ -189,5 +189,5 @@ Expected output: `Echo: hello`. Across separate processes, pass the server's tar
 ## Next steps
 
 - Read [Protobuf & code generation](protobuf.md) for `.proto` output conventions, error mapping, and streaming bindings.
-- Continue to [Unary calls & Channel](channels-and-unary.md) for deadlines, cancellation, reconnects, and DNS resolution.
+- Continue to [Unary calls & Channel](channels-and-unary.md) for deadlines, cancellation, and reconnects.
 - Check [Streaming calls](streaming.md) for event-driven streams or [Task-based RPCs (`std.Io` / `zio`)](task-based.md) for sequential async code.

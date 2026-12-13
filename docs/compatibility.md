@@ -11,9 +11,15 @@ grpc-lite targets a curated gRPC subset that interoperates with official peers r
 
 grpc-lite supports **Linux x86_64 and ARM64**. The transport probes `io_uring` on first use. If the kernel lacks the required operations or a sandbox blocks access, the same binary uses epoll. The selection is shared by all channels and servers in the process. Omit `-Dio_uring` or pass `-Dio_uring=auto` for this behavior. `-Dio_uring=false` always uses epoll without probing; `-Dio_uring=true` requires io_uring and does not fall back. Previously published C bundles retain their original requirements.
 
-- **DNS & IPv6:** Clients resolve IPv4 (`A`) and IPv6 (`AAAA`) candidates asynchronously on the event loop via **c-ares**, and also accept IPv4 literals and bracketed IPv6 literals (for example `[::1]:50051`).
-- **Happy Eyeballs:** Once DNS returns candidates, clients interleave address families and stagger TCP attempts by 250 ms (accelerating immediately if an attempt fails), canceling losing attempts. Only the winning connection proceeds to TLS or RPCs.
+- **Targets:** Clients connect to IPv4 literals and bracketed IPv6 literals (for example `[::1]:50051`) only. There is no DNS resolution; a host name target fails with `error.InvalidTarget`.
 - **Server listeners:** Servers accept unbracketed IPv6 literals (such as `::1`) with `IPV6_V6ONLY=1` (IPv6 listeners do not accept IPv4 connections).
+
+### Cross-compiled targets
+
+These targets build from Linux; they are not tested in this repository.
+
+- **Windows x86_64 and ARM64** (`*-windows-gnu`): mbedTLS and the libxev IOCP backend. The fast clock uses the monotonic clock (libcpucycles is not built) and multi-reactor servers are unavailable (no `SO_REUSEPORT`).
+- **Android** (`aarch64-linux-android`): mbedTLS and the libxev epoll backend (apps may not use `io_uring`). Zig ships no Bionic, so the consumer passes its NDK libc paths file with `-Dlibc=<file>` (its `sys_include_dir` must be the architecture directory, e.g. `usr/include/aarch64-linux-android`) and sets the same file on its own compile step. The C dependencies are built with `-fPIC`, so they link into shared libraries such as an Android app.
 
 ## Capability matrix
 

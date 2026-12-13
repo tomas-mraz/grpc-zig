@@ -164,6 +164,6 @@ If your application manages serialized Protobuf bytes or another wire format (su
 
 ## Next steps
 
-- Move to [Unary calls & Channel](channels-and-unary.md) for unary calls, deadlines, cancellation, DNS resolution, and reconnect behavior.
+- Move to [Unary calls & Channel](channels-and-unary.md) for unary calls, deadlines, cancellation, and reconnect behavior.
 - See [Streaming calls](streaming.md) for multi-message client, server, and bidirectional streams.
 - Check [Task-based RPCs (`std.Io` / `zio`)](task-based.md) for sequential async RPCs on `std.Io` tasks.

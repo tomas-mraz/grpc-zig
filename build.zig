@@ -1357,15 +1357,22 @@ fn addCBindings(b: *std.Build, module: *std.Build.Module, name: []const u8, head
         b.fmt("{s}-linux-gnu", .{@tagName(target.result.cpu.arch)})
     else
         target.result.zigTriple(b.allocator) catch @panic("OOM");
-    const translate = b.addSystemCommand(&.{ b.graph.zig_exe, "translate-c", "-lc", "-target", triple });
+    // The output of a `zig translate-c` command must not be captured: on macOS std
+    // of Zig 0.17 copies the result to stdout by fcopyfile, which fails for a pipe
+    // and is repeated forever. The explicit triple selects the bundled libc headers.
+    const query = std.Target.Query.parse(.{ .arch_os_abi = triple }) catch @panic("invalid target triple");
+    const translate = b.addTranslateC(.{
+        .root_source_file = input,
+        .target = b.resolveTargetQuery(query),
+        .optimize = .debug,
+    });
     for (module.include_dirs.items) |include| switch (include) {
-        .path, .path_system, .path_after => |path| translate.addPrefixedDirectoryArg("-I", path),
+        .path, .path_system, .path_after => |path| translate.addIncludePath(path),
         else => {},
     };
-    if (libc_file) |file| if (!android) {
-        translate.addArg("--libc");
-        translate.addFileArg(file);
+    if (libc_file) |file| if (!android) switch (file) {
+        .cwd_relative => |path| translate.addCFlags(&.{ "--libc", path }),
+        else => @panic("the libc option has to be a plain path, only Android may use a generated file"),
     };
-    translate.addFileArg(input);
-    module.addImport(name, b.createModule(.{ .root_source_file = translate.captureStdOut(.{ .basename = b.fmt("{s}.zig", .{name}) }), .target = target, .link_libc = true }));
+    module.addImport(name, b.createModule(.{ .root_source_file = translate.getOutput(), .target = target, .link_libc = true }));
 }

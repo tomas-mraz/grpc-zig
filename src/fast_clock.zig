@@ -119,6 +119,9 @@ fn ensureInitialized(io: std.Io) void {
 
 fn initialize(io: std.Io) void {
     if (options.sanitize_thread) return fallBack(.unsupported_implementation);
+    // platformSourceIsStable knows the sources of Linux only. Elsewhere the result
+    // would be thrown away, and libcpucycles runs shell commands to find it out.
+    if (comptime builtin.os.tag != .linux) return fallBack(.unstable_platform);
     _ = readCycles() orelse return fallBack(.counter_unavailable);
     const implementation_pointer = c.cpucycles_implementation() orelse return fallBack(.counter_unavailable);
     const implementation_name = std.mem.span(implementation_pointer);
@@ -324,6 +327,7 @@ test "runtime validation bounds counter drift" {
 }
 
 test "host platform accepts its kernel monotonic counter" {
+    if (comptime builtin.os.tag != .linux) return error.SkipZigTest;
     if (builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .x86) {
         try std.testing.expect(platformSourceIsStable("amd64-tsc"));
     } else if (builtin.cpu.arch == .aarch64) {

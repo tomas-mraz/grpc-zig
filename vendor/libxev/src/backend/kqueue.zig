@@ -155,6 +155,10 @@ pub const Loop = struct {
     /// the loop is run (`run`, `tick`) or an explicit submission request
     /// is made (`submit`).
     pub fn add(self: *Loop, completion: *Completion) void {
+        // A result left from the previous run would make the completion look
+        // like it is already in the completion queue (see stop_completion).
+        completion.result = null;
+
         // If this is a cancellation, we special case it and add it to
         // a separate queue so we can handle them first.
         if (completion.op == .cancel) {
@@ -166,6 +170,48 @@ pub const Loop = struct {
         // at submission or tick time.
         completion.flags.state = .adding;
         self.submissions.push(completion);
+    }
+
+    /// Submits a completion cancelation request.
+    /// The callback of the canceled completion gets error.Canceled, unless it has
+    /// completed already. The request itself always succeeds.
+    pub fn cancel(
+        self: *Loop,
+        c: *Completion,
+        c_cancel: *Completion,
+        comptime Userdata: type,
+        userdata: ?*Userdata,
+        comptime cb: *const fn (
+            ud: ?*Userdata,
+            l: *Loop,
+            c: *Completion,
+            r: CancelError!void,
+        ) CallbackAction,
+    ) void {
+        c_cancel.* = .{
+            .op = .{
+                .cancel = .{
+                    .c = c,
+                },
+            },
+            .userdata = userdata,
+            .callback = (struct {
+                fn callback(
+                    ud: ?*anyopaque,
+                    l_inner: *Loop,
+                    c_inner: *Completion,
+                    r: Result,
+                ) CallbackAction {
+                    return @call(.always_inline, cb, .{
+                        @as(?*Userdata, if (Userdata == void) null else @ptrCast(@alignCast(ud))),
+                        l_inner,
+                        c_inner,
+                        if (r.cancel) |_| {} else |err| err,
+                    });
+                }
+            }).callback,
+        };
+        self.add(c_cancel);
     }
 
     /// Submit any enqueue completions. This does not fire any callbacks
@@ -208,6 +254,9 @@ pub const Loop = struct {
 
                         events[events_len] = ev;
                         events[events_len].flags = std.c.EV.DELETE;
+                        // The completion is done, a failed deletion must not
+                        // be taken for its result.
+                        events[events_len].udata = 0;
                         events_len += 1;
                         if (events_len >= events.len) break :queue_pop;
                     },
@@ -215,7 +264,14 @@ pub const Loop = struct {
                     // This is set if the completion was canceled while in the
                     // submission queue. This is a special case where we still
                     // want to call the callback to tell it it was canceled.
-                    .dead => self.stop_completion(c),
+                    .dead => switch (c.op) {
+                        .timer => self.stop_completion(c),
+                        .noop, .cancel => {},
+                        else => {
+                            c.result = c.syscall_result(errno_to_result(.CANCELED));
+                            self.completions.push(c);
+                        },
+                    },
 
                     // Shouldn't happen if our logic is all correct.
                     .active => log.err(
@@ -252,6 +308,10 @@ pub const Loop = struct {
                 if (ev.flags & std.c.EV.DELETE != 0) continue;
 
                 const c: *Completion = @ptrFromInt(@as(usize, @intCast(ev.udata)));
+
+                // Already queued by a previous batch. The event is still
+                // registered, so kqueue reports it again.
+                if (c.result != null) continue;
 
                 // If EV_ERROR is set, then submission failed for this
                 // completion. We get the syscall errorcode from data and
@@ -456,8 +516,14 @@ pub const Loop = struct {
                         if (c_active) self.active -= 1;
                     },
 
-                    // Only resubmit if we aren't already active (in the queue)
-                    .rearm => if (!c_active) self.submissions.push(c),
+                    .rearm => if (disarm_ev != null) {
+                        // Still registered in the kqueue.
+                        c.flags.state = .active;
+                        c.result = null;
+                    } else {
+                        if (c_active) self.active -= 1;
+                        self.add(c);
+                    },
                 }
 
                 // If we filled the events slice, we break to avoid overflow.
@@ -475,9 +541,13 @@ pub const Loop = struct {
                 // Determine the time in milliseconds.
                 const ms_now = @as(u64, @intCast(self.cached_now.sec)) * std.time.ms_per_s +
                     @as(u64, @intCast(self.cached_now.nsec)) / std.time.ns_per_ms;
-                const ms_next = @as(u64, @intCast(t.next.sec)) * std.time.ms_per_s +
+                const ms_next = @as(u64, @intCast(t.next.sec)) *| std.time.ms_per_s +|
                     @as(u64, @intCast(t.next.nsec)) / std.time.ns_per_ms;
-                const ms = ms_next -| ms_now;
+                // The kernel refuses very long timeouts. Waking up earlier is
+                // harmless, we only get here again.
+                // The type has to be given, @min would narrow it to the constant
+                // and the conversion to nanoseconds below would overflow.
+                const ms: u64 = @min(ms_next -| ms_now, std.time.ms_per_day);
 
                 // Convert to s/ns for the timespec
                 const sec = ms / std.time.ms_per_s;
@@ -531,9 +601,13 @@ pub const Loop = struct {
                     // at this point for this event.
                     continue;
                 }
-                wait_rem -|= 1;
 
                 const c: *Completion = @ptrFromInt(@as(usize, @intCast(ev.udata)));
+
+                // Still waiting in the completion queue (it is left there when
+                // the events array is full), its callback comes from there.
+                if (c.result != null) continue;
+                wait_rem -|= 1;
 
                 // c is ready to be reused rigt away if we're dearming
                 // so we mark it as dead.
@@ -562,8 +636,9 @@ pub const Loop = struct {
                 }
             }
 
-            // If we ran through the loop once we break if we don't care.
-            if (wait == 0) break;
+            // If we ran through the loop once we break if we don't care. The
+            // disarmed events must be deleted first, though.
+            if (wait == 0 and changes == 0) break;
         }
     }
 
@@ -679,11 +754,10 @@ pub const Loop = struct {
 
         self.update_now();
 
+        const ns = self.cached_now.nsec + next_ns;
         return .{
-            .sec = std.math.add(isize, self.cached_now.sec, next_s) catch
-                return max,
-            .nsec = std.math.add(isize, self.cached_now.nsec, next_ns) catch
-                return max,
+            .sec = self.cached_now.sec +| next_s +| @divTrunc(ns, std.time.ns_per_s),
+            .nsec = @mod(ns, std.time.ns_per_s),
         };
     }
 
@@ -2969,4 +3043,144 @@ test "kqueue: socket accept/cancel cancellation should decrease active count" {
     // Wait for the sockets to close
     try loop.run(.until_done);
     try testing.expect(ln == 0);
+}
+
+/// A nonblocking pair of connected sockets for the tests below.
+fn testSocketPair() ![2]posix.fd_t {
+    var fds: [2]posix.fd_t = undefined;
+    try std.testing.expectEqual(
+        posix.E.SUCCESS,
+        posix.errno(std.c.socketpair(posix.AF.UNIX, posix.SOCK.STREAM, 0, &fds)),
+    );
+    errdefer for (fds) |fd| xev_posix.close(fd);
+    for (fds) |fd| {
+        const nonblock: c_int = @bitCast(posix.O{ .NONBLOCK = true });
+        try std.testing.expect(std.c.fcntl(fd, posix.F.SETFL, nonblock) >= 0);
+    }
+    return fds;
+}
+
+const TestRecv = struct {
+    calls: usize = 0,
+    bytes: usize = 0,
+    canceled: bool = false,
+    cancel_done: bool = false,
+    /// Keep receiving until this many bytes have arrived.
+    rearm_until: usize = 0,
+
+    fn completion(self: *TestRecv, fd: posix.fd_t) Completion {
+        return .{
+            .op = .{ .recv = .{ .fd = fd, .buffer = .{ .array = undefined } } },
+            .userdata = self,
+            .callback = onRecv,
+        };
+    }
+
+    fn onRecv(ud: ?*anyopaque, _: *Loop, _: *Completion, r: Result) CallbackAction {
+        const self: *TestRecv = @ptrCast(@alignCast(ud.?));
+        self.calls += 1;
+        if (r.recv) |n| self.bytes += n else |err| {
+            self.canceled = err == error.Canceled;
+            return .disarm;
+        }
+        return if (self.bytes < self.rearm_until) .rearm else .disarm;
+    }
+
+    fn onCancel(self: ?*TestRecv, _: *Loop, _: *Completion, r: CancelError!void) CallbackAction {
+        r catch unreachable;
+        self.?.cancel_done = true;
+        return .disarm;
+    }
+};
+
+test "kqueue: cancel a queued completion calls its callback" {
+    const testing = std.testing;
+    const fds = try testSocketPair();
+    defer for (fds) |fd| xev_posix.close(fd);
+
+    var loop = try Loop.init(.{});
+    defer loop.deinit();
+
+    // The loop has not run yet, so the receive is only in the submission queue.
+    var recv: TestRecv = .{};
+    var c_recv = recv.completion(fds[0]);
+    var c_cancel: Completion = undefined;
+    loop.add(&c_recv);
+    loop.cancel(&c_recv, &c_cancel, TestRecv, &recv, TestRecv.onCancel);
+
+    for (0..4) |_| try loop.run(.no_wait);
+    try testing.expect(recv.cancel_done);
+    try testing.expect(recv.canceled);
+    try testing.expectEqual(@as(usize, 1), recv.calls);
+    try testing.expectEqual(@as(usize, 0), loop.active);
+}
+
+test "kqueue: cancel after a rearmed completion" {
+    const testing = std.testing;
+    const fds = try testSocketPair();
+    defer for (fds) |fd| xev_posix.close(fd);
+
+    var loop = try Loop.init(.{});
+    defer loop.deinit();
+
+    // The data are ready before the submission, which is when the completion
+    // gets its result from submit and not from tick.
+    try testing.expectEqual(@as(isize, 3), std.c.write(fds[1], "abc", 3));
+    var recv: TestRecv = .{ .rearm_until = 100 };
+    var c_recv = recv.completion(fds[0]);
+    loop.add(&c_recv);
+    for (0..4) |_| try loop.run(.no_wait);
+    try testing.expectEqual(@as(usize, 1), recv.calls);
+    try testing.expectEqual(CompletionState.active, c_recv.state());
+    try testing.expectEqual(@as(usize, 1), loop.active);
+
+    // It still receives,
+    try testing.expectEqual(@as(isize, 2), std.c.write(fds[1], "de", 2));
+    for (0..4) |_| try loop.run(.no_wait);
+    try testing.expectEqual(@as(usize, 5), recv.bytes);
+
+    // and can be canceled.
+    var c_cancel: Completion = undefined;
+    loop.cancel(&c_recv, &c_cancel, TestRecv, &recv, TestRecv.onCancel);
+    for (0..4) |_| try loop.run(.no_wait);
+    try testing.expect(recv.cancel_done);
+    try testing.expect(recv.canceled);
+    try testing.expectEqual(@as(usize, 3), recv.calls);
+    try testing.expectEqual(@as(usize, 0), loop.active);
+}
+
+test "kqueue: wait for a timer of hundreds of milliseconds" {
+    const testing = std.testing;
+
+    var loop = try Loop.init(.{});
+    defer loop.deinit();
+
+    var fired = false;
+    var c: Completion = undefined;
+    loop.timer(&c, 600, &fired, (struct {
+        fn callback(ud: ?*anyopaque, _: *Loop, _: *Completion, _: Result) CallbackAction {
+            @as(*bool, @ptrCast(ud.?)).* = true;
+            return .disarm;
+        }
+    }).callback);
+
+    const start = monotonicNanos();
+    try loop.run(.until_done);
+    try testing.expect(fired);
+    try testing.expect(monotonicNanos() - start >= 590 * std.time.ns_per_ms);
+}
+
+test "kqueue: timer expiration is normalized" {
+    const testing = std.testing;
+
+    var loop = try Loop.init(.{});
+    defer loop.deinit();
+
+    for (0..20) |_| {
+        const next = loop.timer_next(999);
+        try testing.expect(next.nsec >= 0 and next.nsec < std.time.ns_per_s);
+        const now = @as(i128, loop.cached_now.sec) * std.time.ns_per_s + loop.cached_now.nsec;
+        const at = @as(i128, next.sec) * std.time.ns_per_s + next.nsec;
+        try testing.expectEqual(@as(i128, 999 * std.time.ns_per_ms), at - now);
+    }
 }

@@ -2009,6 +2009,10 @@ fn onConnect(impl_: ?*Impl, loop: *xev.Loop, _: *xev.Completion, _: xev.TCP, res
         handleTransportFailure(impl, "connection failed");
         return .disarm;
     };
+    socket_options.disableSigpipe(transport.tcpFd(impl.tcp)) catch {
+        handleTransportFailure(impl, "connection failed");
+        return .disarm;
+    };
     impl.mutex.lockUncancelable(syncIo());
     const stopping = impl.state == .stopping or impl.state == .stopped;
     impl.mutex.unlock(syncIo());
@@ -7218,7 +7222,10 @@ test "response headers with grpc-status are trailers-only metadata" {
 test "channel connection refusal cleans up startup resources" {
     const address = try std.Io.net.IpAddress.parseIp4("127.0.0.1", 0);
     const socket = try transport.initTcp(address);
-    defer _ = std.posix.system.close(transport.tcpFd(socket));
+    var socket_open = true;
+    defer if (socket_open) {
+        _ = std.posix.system.close(transport.tcpFd(socket));
+    };
     try socket.bind(address);
 
     var local_address: std.posix.sockaddr.in = undefined;
@@ -7228,6 +7235,10 @@ test "channel connection refusal cleans up startup resources" {
         @ptrCast(&local_address),
         &address_length,
     )) != .SUCCESS) return error.AddressQueryFailed;
+    // Linux refuses connections to a port which is bound only, macOS ignores them
+    // and the channel would wait. Only a free port is refused everywhere.
+    _ = std.posix.system.close(transport.tcpFd(socket));
+    socket_open = false;
 
     var target_buffer: [32]u8 = undefined;
     const target = try std.fmt.bufPrint(

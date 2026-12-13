@@ -2522,6 +2522,11 @@ fn onConnection(server: ?*Impl, loop: *xev.Loop, _: *xev.Completion, result: xev
         closeFd(transport.tcpFd(tcp));
         return rearmListener(server_ptr);
     };
+    socket_options.disableSigpipe(transport.tcpFd(tcp)) catch {
+        server_ptr.coordinator.releaseConnection();
+        closeFd(transport.tcpFd(tcp));
+        return rearmListener(server_ptr);
+    };
     if (comptime builtin.is_test) _ = server_ptr.accepted_connections.fetchAdd(1, .monotonic);
 
     const connection = server_ptr.localAllocator().create(Connection) catch {
@@ -5764,7 +5769,11 @@ fn readSocketToEof(fd: std.posix.fd_t) ![]u8 {
 }
 
 fn waitForSocketEof(fd: std.posix.fd_t) !void {
-    const output = try readSocketToEof(fd);
+    const output = readSocketToEof(fd) catch |err| switch (err) {
+        // A server closing with unread input resets the connection.
+        error.ConnectionResetByPeer => return,
+        else => return err,
+    };
     std.testing.allocator.free(output);
 }
 
@@ -5919,7 +5928,8 @@ test "server resource idle GOAWAY hard-closes a saturated cleartext output queue
 test "server resource PING traffic does not refresh idle expiry" {
     var server = try Server.init(std.testing.allocator, .{
         .cleartext_preface_timeout_ns = std.time.ns_per_s,
-        .connection_idle_timeout_ns = 30 * std.time.ns_per_ms,
+        // Long enough to write all PINGs even if the short sleeps take longer.
+        .connection_idle_timeout_ns = 300 * std.time.ns_per_ms,
         .write_high_watermark_bytes = 16,
         .write_low_watermark_bytes = 8,
     });
@@ -6772,8 +6782,12 @@ test "multi-reactor callbacks and transport allocations are concurrent-safe" {
                 break;
             }
         }
-        try std.testing.expect(distributed);
-        try std.testing.expect(handler.getThreadCount() >= 2);
+        // SO_REUSEPORT spreads connections over the listeners on Linux only, Darwin
+        // may give all of them to one.
+        if (comptime !builtin.os.tag.isDarwin()) {
+            try std.testing.expect(distributed);
+            try std.testing.expect(handler.getThreadCount() >= 2);
+        }
 
         server.shutdown();
         server.wait();

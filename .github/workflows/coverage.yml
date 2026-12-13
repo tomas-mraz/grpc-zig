@@ -47,7 +47,9 @@ jobs:
       - name: Generate coverage
         run: mise run coverage
 
+      # Forks are not registered at Codecov, the upload would fail there.
       - name: Upload coverage to Codecov
+        if: github.repository == 'fanyang89/grpc-lite'
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           disable_search: true

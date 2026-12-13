@@ -64,7 +64,8 @@ if [[ -n "$libc_file" ]]; then
 fi
 
 common_options=(
-    "${libc_options[@]}"
+    # bash 3.2 (macOS) takes an empty array for an unbound variable.
+    ${libc_options[@]+"${libc_options[@]}"}
     -S "$source_dir"
     -B "$build_dir"
     "-DCMAKE_AR=$tool_dir/ar"

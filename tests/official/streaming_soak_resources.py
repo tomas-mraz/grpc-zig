@@ -204,7 +204,15 @@ def observe(directory, server_pid, duration, seed, command):
                 record("client", child.pid, phase)
                 # A client exiting during /proc reads is not a zero measurement.
                 if errors:
-                    if "unavailable" in rows[-1] and "unavailable" not in rows[-2] and child.poll() is not None:
+                    if "unavailable" in rows[-1] and "unavailable" not in rows[-2]:
+                        # Linux can drop VmRSS before the child is waitable.
+                        # Allow a short exit window, then check its status below.
+                        try:
+                            child.wait(timeout=0.05)
+                        except subprocess.TimeoutExpired:
+                            raise RuntimeError(
+                                "process measurement unavailable"
+                            ) from None
                         errors.pop()
                         break
                     raise RuntimeError("process measurement unavailable")

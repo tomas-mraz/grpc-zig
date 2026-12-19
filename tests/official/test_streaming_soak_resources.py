@@ -36,6 +36,11 @@ class Child:
         return self.status if self.clock.now >= self.end or self.terminated else None
 
     def wait(self, timeout=None):
+        if timeout is not None and not self.terminated:
+            remaining = max(0, self.end - self.clock.now)
+            self.clock.sleep(min(timeout, remaining))
+            if remaining > timeout:
+                raise subprocess.TimeoutExpired("synthetic", timeout)
         return self.status
 
     def terminate(self):
@@ -48,7 +53,8 @@ class StreamingSoakResourcesTest(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
 
-    def observe(self, end=10, status=0, missing=False, baseline_delay=0, launch_delay=0, first_poll_delay=0):
+    def observe(self, end=10, status=0, missing=False, baseline_delay=0, launch_delay=0,
+                first_poll_delay=0, client_missing_at=None):
         clock = Clock()
         child = Child(clock, end, status, first_poll_delay)
         metrics = {"rss_kib": 1024, "fds": 5, "threads": 2}
@@ -59,7 +65,8 @@ class StreamingSoakResourcesTest(unittest.TestCase):
             if samples == 0:
                 clock.sleep(baseline_delay)
             samples += 1
-            if missing:
+            if missing or (_args[0] == child.pid and client_missing_at is not None
+                           and clock.now >= client_missing_at):
                 raise FileNotFoundError()
             return metrics
 
@@ -75,6 +82,20 @@ class StreamingSoakResourcesTest(unittest.TestCase):
                 patch.object(resources, "sample", side_effect=sample):
             status = resources.observe(self.directory, 456, 10, 47, ["synthetic"])
         return status, json.loads((self.directory / "resources-summary.json").read_text()), child
+
+    def test_client_proc_disappears_just_before_exit(self):
+        status, report, _ = self.observe(end=10.01, client_missing_at=9.99)
+        self.assertEqual(status, 0, report["errors"])
+        self.assertEqual(report["client_exit"], 0)
+        self.assertEqual(report["comparisons"][0]["phases"]["teardown"]["count"], 10)
+        status, report, _ = self.observe(end=10.01, client_missing_at=9.99, status=7)
+        self.assertEqual(status, 1)
+        self.assertEqual(report["client_exit"], 7)
+
+    def test_live_client_missing_metrics_fails(self):
+        status, report, _ = self.observe(end=12, client_missing_at=9.99)
+        self.assertEqual(status, 1)
+        self.assertIn("process measurement unavailable", report["errors"])
 
     def test_current_process_metrics_and_identity(self):
         pid = os.getpid()

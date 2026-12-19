@@ -48,7 +48,8 @@ jobs:
           path: website/out
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Forks build the site but do not publish it to GitHub Pages.
+    if: github.repository == 'fanyang89/grpc-lite' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

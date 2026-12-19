@@ -11816,7 +11816,7 @@ test "client stream end-to-end resumeReceive, backpressure on_writable, and requ
     }
 }
 
-test "pre-submission unary/stream wakes, stop cleanup, and DNS failure reconnect" {
+test "pre-submission unary/stream wakes, stop cleanup, and connection failure reconnect" {
     const Cancellation = @import("cancellation.zig").Cancellation;
     const StreamCap = struct {
         codes: [4]status.Code = @splat(.ok),
@@ -11903,11 +11903,9 @@ test "pre-submission unary/stream wakes, stop cleanup, and DNS failure reconnect
     try std.testing.expectEqual(status.Code.deadline_exceeded, cap.codes[1]);
     try std.testing.expectEqual(status.Code.unavailable, cap.codes[2]);
 
-    // 3. onResolved(.failed) -> continueResolvedConnection -> scheduleReconnect.
-    impl.connection_state = .resolving;
-    onResolved(&impl, .failed);
-    try std.testing.expectEqual(ResolveState.failed, impl.resolve_state);
-    continueResolvedConnection(&impl);
+    // 3. A failed connection attempt schedules a reconnect.
+    impl.connection_state = .connecting;
+    scheduleReconnect(&impl, "connection failed");
     try std.testing.expectEqual(ConnectionState.backing_off, impl.connection_state);
 
     // 4. beginStop cleans waiting operations and pending stream_states.

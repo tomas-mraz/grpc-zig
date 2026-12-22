@@ -6,6 +6,19 @@
 [![Zig](https://img.shields.io/badge/Zig-stable-f7a41d?logo=zig&logoColor=white)](https://ziglang.org/)
 [![License](https://img.shields.io/github/license/fanyang89/grpc-lite)](LICENSE)
 
+## Fork
+
+This is a fork of [fanyang89/grpc-lite](https://github.com/fanyang89/grpc-lite), based on
+upstream commit `d7065e0`. Changes from upstream:
+
+- **DNS:** system `getaddrinfo` on `Runtime` threads instead of c-ares, with Happy Eyeballs.
+- **macOS:** kqueue backend fixes and a macOS arm64 CI workflow.
+- **Windows:** cross-compiles with mbedTLS and IOCP; not tested yet.
+- **Android:** cross-compiles with mbedTLS, epoll and `-Dlibc=<NDK libc file>`; not tested yet.
+- **IPv6:** strict RFC 4291 literal parser.
+- **No Bazel:** upstream's Bazel build is not taken.
+- **CI:** documentation deploy runs only upstream.
+
 A lightweight, streaming-first gRPC runtime for Zig with stable C and focused C++ APIs.
 
 grpc-lite delegates HTTP/2 framing, HPACK, stream state, and flow control to nghttp2;

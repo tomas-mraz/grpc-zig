@@ -17,7 +17,7 @@ wire bytes, explicit allocators, deterministic teardown, and bounded backpressur
 | Transport | Runtime | Integration |
 | --- | --- | --- |
 | Unary and full-duplex streaming | Persistent multiplexed channels | Raw Zig and stable C APIs |
-| Cleartext HTTP/2 and optional native Zig TLS | IP literal targets, no DNS resolver | Typed zig-protobuf adapters |
+| Cleartext HTTP/2 and optional native Zig TLS | IP literal or host name targets (system resolver) | Typed zig-protobuf adapters |
 | Deadlines and cancellation | GOAWAY replacement and reconnect | Focused grpcpp-shaped C++ facade |
 | ASCII and binary metadata | Graceful server drain | CMake builds from release-generated C without Zig |
 | Per-message identity or gzip | Multi-reactor Linux servers | Generated C++ service glue |
@@ -110,14 +110,15 @@ official grpc-go peers and public HTTP/2 framing suites on x86_64 and arm64.
 | General Abseil compatibility | Out of scope |
 | Native Zig mTLS client identities and required server-side client verification | Optional |
 | Native Zig IPv4 and IPv6 literal-address transport | Supported; loopback TLS and C/C++ transport tests |
-| Host name targets (DNS), Happy Eyeballs | Removed in this fork |
+| Host name targets (system `getaddrinfo`), Happy Eyeballs | Supported; requires a `Runtime` |
 | IPv6 zone IDs, dual-family Server listeners | Out of scope |
 | Retries, reflection, xDS | Out of scope |
 
 For IPv6, use a bracketed Channel target such as `[::1]:50051` and an unbracketed
 Server `host` such as `::1` or `::`. IPv6 listeners explicitly use `IPV6_V6ONLY=1`.
-Host names are not resolved: any other target fails with `error.InvalidTarget`. When the
-server certificate names a host rather than the address, set `TlsOptions.server_name`.
+Host name targets such as `api.example.com:50051` need a `Runtime`; they are resolved with
+the system resolver and the IPv6 and IPv4 answers are raced (Happy Eyeballs). When an IP
+literal target's server certificate names a host, set `TlsOptions.server_name`.
 Automated IPv6 loopback coverage includes
 native TLS IP/DNS SAN verification and rejection, C/C++ consumers, cleartext bundle
 consumers, and bidirectional grpc-go interop (unary, streaming, large messages and

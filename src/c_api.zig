@@ -287,6 +287,7 @@ pub fn grpc_lite_features() callconv(.c) u64 {
     return Feature.raw_unary |
         Feature.streaming |
         Feature.gzip |
+        Feature.dns |
         Feature.graceful_server_drain |
         Feature.c_streaming |
         Feature.c_server |
@@ -447,6 +448,7 @@ fn createChannel(
     }) catch |err| return switch (err) {
         error.OutOfMemory => .out_of_memory,
         error.InvalidTarget, error.InvalidReconnectOptions, error.InvalidMaxResponseHeaderListSize => .invalid_argument,
+        error.RuntimeRequired, error.RuntimeNotInitialized => .invalid_state,
         else => .unavailable,
     };
     output.* = @ptrCast(storage);
@@ -1435,7 +1437,7 @@ test "C ABI reports version and usable features" {
     try std.testing.expect(grpc_lite_features() & Feature.streaming != 0);
     try std.testing.expect(grpc_lite_features() & Feature.managed_channel != 0);
     try std.testing.expect(grpc_lite_features() & Feature.logging_callback != 0);
-    try std.testing.expectEqual(@as(u64, 0), grpc_lite_features() & Feature.dns);
+    try std.testing.expect(grpc_lite_features() & Feature.dns != 0);
     try std.testing.expectEqual(@as(u64, 0), grpc_lite_features() & Feature.tls);
     try std.testing.expectEqualStrings(
         "invalid argument",

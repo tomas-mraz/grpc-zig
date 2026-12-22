@@ -128,10 +128,10 @@ int main() {
   auto hostname_channel = grpc::CreateChannel(
       "localhost:1", grpc::InsecureChannelCredentials());
   grpc::ClientContext hostname_context;
-  // Host names are not resolved: targets must be IP literals.
-  const grpc::Status hostname_rejected = hostname_channel->CallUnary(
+  // Host names are resolved on Runtime threads; without a Runtime they fail.
+  const grpc::Status runtime_required = hostname_channel->CallUnary(
       "/demo.Echo/Echo", &hostname_context, "request", &raw_response);
-  assert(hostname_rejected.error_code() == grpc::StatusCode::INVALID_ARGUMENT);
+  assert(runtime_required.error_code() == grpc::StatusCode::FAILED_PRECONDITION);
 
   channel = grpc::CreateChannel("127.0.0.1:1",
                                 std::make_shared<UnsupportedCredentials>());

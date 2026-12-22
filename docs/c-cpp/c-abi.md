@@ -59,7 +59,7 @@ Keep three lifetime rules in mind when using the C API:
 
 - Check **both** the C return code and the gRPC status code.
 - Destroy every allocated handle and result via its `*_destroy` function; response byte views borrow from `result`, so copy or decode them before `grpc_lite_unary_result_destroy`.
-- Targets are IP literals; host names are not resolved. `grpc_lite_runtime` remains for source compatibility.
+- Host name targets require a `grpc_lite_runtime`, whose threads resolve them with the system resolver; without one, channel creation fails with `GRPC_LITE_ERROR_INVALID_STATE`. IP literal targets accept `NULL`.
 
 ## 2. Versioned C ABI rules
 

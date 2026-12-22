@@ -350,6 +350,7 @@ int main(void) {
   if ((grpc_lite_features() & GRPC_LITE_FEATURE_MANAGED_CHANNEL) == 0) return 13;
   if ((grpc_lite_features() & GRPC_LITE_FEATURE_LOGGING_CALLBACK) == 0) return 14;
   if ((grpc_lite_features() & GRPC_LITE_FEATURE_TLS) != 0) return 15;
+  if ((grpc_lite_features() & GRPC_LITE_FEATURE_DNS) == 0) return 16;
   grpc_lite_server_call_abort(NULL);
   if (grpc_lite_metadata_create(&metadata) != GRPC_LITE_OK) return 4;
   if (grpc_lite_metadata_add(
@@ -364,7 +365,14 @@ int main(void) {
       memcmp(entry.value.data, binary, entry.value.size) != 0) return 9;
   grpc_lite_metadata_destroy(metadata);
 
+  /* Host names need a Runtime; with one, localhost resolves and port 1 refuses. */
+  if (grpc_lite_channel_create(
+          NULL, bytes("localhost:1", sizeof("localhost:1") - 1), &channel) !=
+      GRPC_LITE_ERROR_INVALID_STATE) return 17;
   if (grpc_lite_runtime_create(&runtime) != GRPC_LITE_OK) return 10;
+  if (grpc_lite_channel_create(
+          runtime, bytes("localhost:1", sizeof("localhost:1") - 1), &channel) !=
+      GRPC_LITE_ERROR_UNAVAILABLE) return 18;
   grpc_lite_runtime_destroy(runtime);
   channel_options.max_streams = 1;
   channel_options.max_stream_buffer_bytes = 1;

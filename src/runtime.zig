@@ -1,7 +1,7 @@
-//! Process-wide runtime token. It used to initialize the c-ares DNS resolver; DNS was
-//! removed and channels take IP literal targets only, so it now just keeps the
-//! single-active-runtime lifecycle for API compatibility.
+//! Process-wide runtime. Channels with host name targets require it: it owns the
+//! worker threads that resolve names with the system resolver (getaddrinfo).
 const std = @import("std");
+const resolver = @import("resolver.zig");
 
 const Token = struct {};
 var token: Token = .{};
@@ -12,7 +12,8 @@ pub const Runtime = struct {
     token: *Token,
     generation: usize,
 
-    /// Must be called before the application creates any threads.
+    /// Only one Runtime may be active at a time. Resolver threads start on the
+    /// first host name lookup.
     pub fn init() !Runtime {
         const generation = next_generation.fetchAdd(1, .monotonic);
         if (generation == 0) return error.RuntimeGenerationExhausted;
@@ -22,9 +23,11 @@ pub const Runtime = struct {
         return .{ .token = &token, .generation = generation };
     }
 
-    /// All channels using this runtime must be deinitialized first.
+    /// All channels using this runtime must be deinitialized first. Waits for
+    /// lookups still running on resolver threads, whose answers are discarded.
     pub fn deinit(self: *Runtime) void {
-        if (self.token != &token) return;
+        if (!self.isInitialized()) return;
+        resolver.shutdown();
         if (active_generation.cmpxchgStrong(self.generation, 0, .acq_rel, .acquire) != null) return;
         self.* = undefined;
     }

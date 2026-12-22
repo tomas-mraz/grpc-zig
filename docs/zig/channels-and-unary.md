@@ -91,16 +91,22 @@ try channel.callUnaryAsync(
 
 ## Runtime and Channel
 
-Targets are IPv4 or bracketed IPv6 literals (such as `[::1]:50051`). Host names are not resolved and fail with `error.InvalidTarget`; resolve them in the application, and pass the host name as `TlsOptions.server_name` when the server certificate names it (see [TLS](tls.md)).
+A host name target (such as `api.example.com:50051`) is resolved with the system resolver (`getaddrinfo`) on worker threads owned by `Runtime`, so it follows the platform's configuration: NSS and `/etc/hosts` with glibc, netd and Private DNS on Android, the system resolver on macOS and Windows. The channel then connects with Happy Eyeballs: IPv6 and IPv4 candidates alternate, a new TCP attempt starts every 250 ms and the first established connection wins. Every connection round, including each reconnect, resolves the name again. Create the `Runtime` before such channels and deinitialize it after all of them:
 
 ```zig
-var channel = try grpc.Channel.init(allocator, "[2001:db8::10]:50051", .{
+const grpc = @import("grpc_lite");
+
+var runtime = try grpc.Runtime.init();
+defer runtime.deinit();
+
+var channel = try grpc.Channel.init(allocator, "api.example.com:50051", .{
+    .runtime = &runtime,
     .reconnect = .{ .allow_initial_offline = true },
 });
 defer channel.deinit();
 ```
 
-`Runtime` and `ChannelOptions.runtime` remain for source compatibility only; the option is ignored.
+IPv4 and bracketed IPv6 literals (such as `[::1]:50051`) do not require a `Runtime`. Without one, a host name target fails with `error.RuntimeRequired`. `getaddrinfo` cannot be cancelled: `Channel.deinit` abandons a running lookup instead of waiting for it, and `Runtime.deinit` waits for lookups that are still running (bounded by the system resolver's timeouts).
 
 ### Reconnect backoff and concurrent teardown
 

@@ -152,9 +152,11 @@ test {
     _ = deadline;
     _ = frame;
     _ = fast_clock;
+    _ = @import("connect_race.zig");
     _ = @import("ip_address.zig");
     _ = log;
     _ = metadata;
+    _ = @import("resolver.zig");
     _ = runtime;
     _ = message;
     _ = server;

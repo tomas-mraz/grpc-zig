@@ -33,7 +33,7 @@ typedef uint64_t grpc_lite_feature_bits;
 #define GRPC_LITE_FEATURE_RAW_UNARY (UINT64_C(1) << 0)
 #define GRPC_LITE_FEATURE_STREAMING (UINT64_C(1) << 1)
 #define GRPC_LITE_FEATURE_GZIP (UINT64_C(1) << 2)
-/* Never reported: targets are IP literals, host names are not resolved. */
+/* Host name targets, resolved with the system resolver on Runtime threads. */
 #define GRPC_LITE_FEATURE_DNS (UINT64_C(1) << 3)
 /* Reserved for source compatibility; the C API currently exposes insecure transport. */
 #define GRPC_LITE_FEATURE_TLS (UINT64_C(1) << 4)
@@ -98,8 +98,9 @@ grpc_lite_feature_bits grpc_lite_features(void);
 const char *grpc_lite_error_string(grpc_lite_error error_code);
 
 /*
- * Runtime initialization must happen before the application creates threads.
- * Only one Runtime may be active. Destroy it after all dependent handles.
+ * A Runtime resolves channel host names on its own threads. Only one Runtime may
+ * be active. Destroy it after all dependent handles; destruction waits for host
+ * name lookups that are still running.
  * Every non-NULL owning handle must be destroyed exactly once.
  */
 grpc_lite_error grpc_lite_runtime_create(grpc_lite_runtime **out_runtime);
@@ -300,7 +301,7 @@ typedef struct grpc_lite_server_operational_stats {
 grpc_lite_error grpc_lite_server_get_operational_stats(
     const grpc_lite_server *server, grpc_lite_server_operational_stats *out_stats);
 
-/* Creates a connected insecure channel. The target is an IP literal; host names are not resolved. */
+/* Creates a connected insecure channel. Hostnames require a Runtime. */
 grpc_lite_error grpc_lite_channel_create(
     grpc_lite_runtime *runtime,
     grpc_lite_bytes_view target,
@@ -309,7 +310,7 @@ grpc_lite_error grpc_lite_channel_create(
  * Creates an insecure channel that reconnects after connection loss.
  * NULL options select GRPC_LITE_CHANNEL_OPTIONS_INIT defaults. With
  * allow_initial_offline set, creation may succeed before the first connection.
- * The target is an IP literal; host names are not resolved. The target and options are borrowed for this call.
+ * Hostnames require a Runtime. The target and options are borrowed for this call.
  */
 grpc_lite_error grpc_lite_channel_create_managed(
     grpc_lite_runtime *runtime,

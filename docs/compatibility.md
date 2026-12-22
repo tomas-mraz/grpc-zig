@@ -11,7 +11,7 @@ grpc-lite targets a curated gRPC subset that interoperates with official peers r
 
 grpc-lite supports **Linux x86_64 and ARM64**. The transport probes `io_uring` on first use. If the kernel lacks the required operations or a sandbox blocks access, the same binary uses epoll. The selection is shared by all channels and servers in the process. Omit `-Dio_uring` or pass `-Dio_uring=auto` for this behavior. `-Dio_uring=false` always uses epoll without probing; `-Dio_uring=true` requires io_uring and does not fall back. Previously published C bundles retain their original requirements.
 
-- **Targets:** Clients connect to IPv4 literals and bracketed IPv6 literals (for example `[::1]:50051`) only. There is no DNS resolution; a host name target fails with `error.InvalidTarget`.
+- **Targets:** Clients connect to IPv4 literals, bracketed IPv6 literals (for example `[::1]:50051`) and host names. Host names require a `Runtime` and are resolved with the system `getaddrinfo` on every platform (NSS and `/etc/hosts` with glibc, netd and Private DNS on Android); the IPv6 and IPv4 answers are raced with Happy Eyeballs. Legacy numeric forms such as `127.1` fail with `error.InvalidTarget`.
 - **Server listeners:** Servers accept unbracketed IPv6 literals (such as `::1`) with `IPV6_V6ONLY=1` (IPv6 listeners do not accept IPv4 connections).
 
 ### Cross-compiled targets

@@ -178,7 +178,7 @@ zig build
 zig build run
 ```
 
-Expected output: `Echo: hello`. Across separate processes, pass the server's IP address to the client; host names are not resolved (see [Unary calls & Channel](channels-and-unary.md#runtime-and-channel)).
+Expected output: `Echo: hello`. Across separate processes, pass the server's address to the client; a host name target needs a `grpc.Runtime` (see [Unary calls & Channel](channels-and-unary.md#runtime-and-channel)).
 
 ## 5. Three conventions to keep in mind
 

@@ -71,7 +71,7 @@ Always import `grpc_lite` (never import `src/` via relative file paths). The roo
 - Zig and C callback views are borrowed for callback scope only; low-level C++ callbacks deliver owning copies of payloads, status, and metadata (`ServerStream` stays borrowed).
 - Destroy owning client streams outside callbacks.
 - Stop and join application worker threads and release all retained `ServerCall` handles before destroying `Server`.
-- Initialize `Runtime` before spawning application threads and keep it alive longer than every dependent handle.
+- Keep `Runtime` alive longer than every dependent handle; it is required for host name targets and its `deinit` waits for running lookups.
 
 ## Verifying an upgrade
 

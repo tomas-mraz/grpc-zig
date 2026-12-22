@@ -43,7 +43,7 @@ var channel = try grpc.Channel.init(allocator, "[2001:db8::10]:443", .{
 defer channel.deinit();
 ```
 
-Targets are IP literals. Without `server_name`, the server certificate must name the target address (IP SAN) and no SNI is sent. With `server_name`, that host name is sent as SNI and verified against the certificate instead. It must be a DNS host name, not an IP address; otherwise `Channel.init` fails with `error.InvalidServerName`.
+A host name target is sent as SNI and verified against the certificate (DNS SAN). For an IP literal target without `server_name`, the certificate must name the target address (IP SAN) and no SNI is sent. With `server_name`, that host name is sent as SNI and verified against the certificate instead. It must be a DNS host name, not an IP address; otherwise `Channel.init` fails with `error.InvalidServerName`.
 
 ## 3. Mutual TLS (mTLS)
 

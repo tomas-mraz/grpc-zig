@@ -10,7 +10,7 @@ grpc-lite layers two C++17 interfaces over the C ABI: most applications use the 
 | Layer | Headers | Best for |
 | --- | --- | --- |
 | **Synchronous `grpcpp` facade** | `<grpcpp/grpcpp.h>` + generated `*.grpc.pb.h` | Porting existing synchronous `grpc::*` code and writing blocking unary/streaming RPCs |
-| **Low-level RAII C++ API** | `<grpc_lite/grpc_lite.hpp>` | Non-blocking event callbacks and operational/admission metrics |
+| **Low-level RAII C++ API** | `<grpc_lite/grpc_lite.hpp>` | Non-blocking event callbacks, hostname `Runtime` management, and operational/admission metrics |
 
 ## 1. Synchronous `grpcpp` facade (unary and streaming)
 
@@ -44,7 +44,7 @@ if (!status.ok()) {
 
 > **Compatibility boundary:** This facade offers **source compatibility** for a curated synchronous subset only—**not** binary ABI compatibility, and excluding `CompletionQueue`, callback/reactor APIs, generic services, interceptors, and `grpc-core` internals.
 
-Two behavioral details to note: `grpc::CreateChannel` accepts IPv4 and bracketed IPv6 literals only (host names are not resolved and calls fail with `INVALID_ARGUMENT`). Stream admission rejections (`GRPC_LITE_ERROR_WOULD_BLOCK`) map to `RESOURCE_EXHAUSTED` in the facade.
+Two behavioral details to note: `grpc::CreateChannel` accepts IPv4 and bracketed IPv6 literals; a host name target fails with `FAILED_PRECONDITION` there. For host names, use `grpc_lite::Runtime` with `grpc_lite::Channel::CreateManaged`. Stream admission rejections (`GRPC_LITE_ERROR_WOULD_BLOCK`) map to `RESOURCE_EXHAUSTED` in the facade.
 
 ## 2. Synchronous servers and executor ownership
 
